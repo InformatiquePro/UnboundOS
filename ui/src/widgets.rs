@@ -34,16 +34,17 @@ impl Ui {
             .show(|ui| {
                 ui.text(title).font(Font::SmallStrong).color(secondary);
                 ui.spacer();
-                let modifier = match (ui.shift, ui.alpha) {
-                    (false, 0) => "",
-                    (true, 0) => "shift",
-                    (false, _) => "alpha",
-                    (true, _) => "ALPHA",
+                let lock = Key::AlphaLock.is_pressed(ui.held);
+                let modifier = match (Key::ShiftOn.is_pressed(ui.held), lock || Key::AlphaOn.is_pressed(ui.held)) {
+                    (false, false) => "",
+                    (true, false) => "shift",
+                    (false, true) => "alpha",
+                    (true, true) => "ALPHA",
                 };
                 if !modifier.is_empty() {
                     ui.text(modifier).font(Font::SmallStrong).color(accent);
                 }
-                if ui.alpha == 2 {
+                if lock {
                     ui.icon(Icon::Lock).size(16).color(accent);
                 }
                 ui.text(&battery).font(Font::SmallStrong).color(secondary);

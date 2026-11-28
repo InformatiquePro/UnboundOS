@@ -115,8 +115,7 @@ pub struct Ui {
     pub(crate) focus: usize,
     pub(crate) focusables: usize,
     keys: u64,
-    pub(crate) shift: bool,
-    pub(crate) alpha: u8,
+    pub(crate) held: u64,
     exit: Option<u32>,
     entrance: Option<i16>,
     failed: Option<(u32, Error)>,
@@ -193,7 +192,7 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
     };
     let mut previous = Vec::new();
     let frame = unsafe { core::slice::from_raw_parts_mut(SCREEN_COPY as *mut u16, 320 * 240) };
-    let (mut held, mut repeat) = (0, 0u64);
+    let mut repeat = 0;
     loop {
         ui.theme = if librecalc_abi::setting(setting::THEME) == Ok(1) {
             LIGHT
@@ -201,10 +200,6 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             DARK
         };
         ui.now = librecalc_abi::uptime().unwrap_or(0);
-        if ui.keys == 0 {
-            let modifiers = librecalc_abi::modifiers().unwrap_or(0);
-            (ui.shift, ui.alpha) = (modifiers & 1 != 0, (modifiers >> 1) as u8);
-        }
         (
             ui.color,
             ui.focusables,
@@ -331,13 +326,13 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         match ui.entrance.take() {
             Some(from) => {
                 slide(&ui.commands, from, frame);
-                held = librecalc_abi::keyboard_scan().unwrap_or(held);
+                ui.held = librecalc_abi::wait_event(ui.held, 0).unwrap_or(ui.held);
             }
             None => render(&ui.commands, &previous, frame),
         }
         previous = core::mem::take(&mut ui.commands);
 
-        ui.keys = next_keys(&mut held, &mut repeat, ui.animating);
+        ui.keys = next_keys(&mut ui.held, &mut repeat, ui.animating);
     }
 }
 
@@ -358,8 +353,10 @@ fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool) -> u64 {
         } else if keys & ARROWS != 0 && now >= *repeat {
             (pressed, *repeat) = (keys & ARROWS, now + 80_000);
         }
+        // A modifier turning off presses nothing, but the status bar still has to show it.
+        let modifiers = keys >> Key::ShiftOn as u8 != *held >> Key::ShiftOn as u8;
         *held = keys;
-        if pressed != 0 || animating {
+        if pressed != 0 || modifiers || animating {
             return pressed;
         }
     }
@@ -479,7 +476,8 @@ impl Ui {
     }
 
     pub fn typed(&mut self) -> Option<char> {
-        let (shift, alpha) = (self.shift, self.alpha > 0);
+        let shift = Key::ShiftOn.is_pressed(self.held);
+        let alpha = Key::AlphaOn.is_pressed(self.held) || Key::AlphaLock.is_pressed(self.held);
         let (key, typed) = (0..64)
             .filter(|&key| self.keys >> key & 1 != 0)
             .find_map(|key| Some((key, character(key, shift, alpha)?)))

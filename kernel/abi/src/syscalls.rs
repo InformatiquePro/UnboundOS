@@ -65,9 +65,6 @@ macro_rules! syscall_definitions {
             0x22 => fn display_wait_for_vblank() -> () {
                 n0120_hardware::wait_for_vblank().then_some(()).ok_or(Error::ETIMEDOUT)
             }
-            0x30 => fn keyboard_scan() -> u64 {
-                Ok(crate::keyboard::scan(owner, next))
-            }
             0x40 => fn uptime() -> u64 {
                 Ok(n0120_hardware::micros())
             }
@@ -80,9 +77,6 @@ macro_rules! syscall_definitions {
                     }
                     n0120_hardware::sleep_until(end.min(n0120_hardware::micros() + 20_000));
                 }
-            }
-            0x32 => fn modifiers() -> u32 {
-                Ok(crate::keyboard::modifiers())
             }
             0x41 => fn sleep_us(microseconds: u32) -> () {
                 let end = n0120_hardware::micros() + u64::from(microseconds);
@@ -167,6 +161,10 @@ keys! {
     EE = 50 => [b'E', 0, 0],
     Ans = 51,
     EXE = 52,
+    // the kernel reports SHIFT and ALPHA (once or locked) for the presses in each scan.
+    ShiftOn = 61,
+    AlphaOn = 62,
+    AlphaLock = 63,
 }
 
 impl Key {
