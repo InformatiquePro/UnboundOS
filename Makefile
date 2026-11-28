@@ -13,7 +13,7 @@ TRAMPOLINE_BIN := $(BUILD)/librecalc-bootloader-table.bin
 APPS_BIN := $(BUILD)/apps.bin
 LIBRARY_BIN := $(BUILD)/graphite-ui.bin
 STATE ?= emulator/state
-APPS := $(notdir $(wildcard apps/*))
+APPS := home $(filter-out home,$(notdir $(wildcard apps/*)))
 BOOT ?= home
 
 .PHONY: all help clean bootloader kernel flash-virtual panel run-panel

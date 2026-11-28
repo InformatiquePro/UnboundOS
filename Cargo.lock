@@ -687,6 +687,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "librecalc-calculation"
+version = "0.1.0"
+dependencies = [
+ "graphite-ui",
+ "heapless",
+ "librecalc-abi",
+]
+
+[[package]]
 name = "librecalc-hello"
 version = "0.1.0"
 dependencies = [

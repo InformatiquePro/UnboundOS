@@ -1,0 +1,12 @@
+[package]
+name = "librecalc-calculation"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+librecalc-abi = { workspace = true }
+graphite-ui = { workspace = true }
+heapless = "0.8"
