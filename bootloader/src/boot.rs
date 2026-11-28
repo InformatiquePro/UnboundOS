@@ -70,7 +70,6 @@ pub fn boot_slot(base: u32) -> Result<(), &'static str> {
         let otg = unsafe { &*stm32h7::stm32h725::OTG1_HS_GLOBAL::ptr() };
         let device = unsafe { &*stm32h7::stm32h725::OTG1_HS_DEVICE::ptr() };
         let power = unsafe { &*stm32h7::stm32h725::OTG1_HS_PWRCLK::ptr() };
-        // Leave the embedded full-speed PHY and device core ready for Epsilon.
         power.pcgcr().write(|w| w.stppclk().clear_bit());
         if !(0..5_000_000).any(|_| otg.grstctl().read().ahbidl().bit_is_set()) {
             return Err("USB bus idle timeout");

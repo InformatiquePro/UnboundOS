@@ -200,6 +200,8 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             DARK
         };
         ui.now = librecalc_abi::uptime().unwrap_or(0);
+        // Widgets take the keys they use, so remember whether this frame had any.
+        let keys = ui.keys;
         (
             ui.color,
             ui.focusables,
@@ -319,7 +321,7 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         if Key::Home.is_pressed(ui.keys) && librecalc_abi::pause().is_ok() {
             ui.entrance = Some(320);
         }
-        if ui.keys != 0 || focus != ui.focus {
+        if keys != 0 || focus != ui.focus {
             (ui.focus, ui.keys) = (focus, 0);
             continue;
         }
