@@ -64,6 +64,7 @@ fn main() -> ! {
     core.SCB.enable_dcache(&mut core.CPUID);
     initialize_keyboard();
     initialize_timer();
+    svc::init_led();
     let _ = initialize_battery();
     process::init();
 

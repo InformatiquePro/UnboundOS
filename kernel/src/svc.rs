@@ -2,10 +2,49 @@
 
 use cortex_m::register::control::{self, Npriv};
 use cortex_m_rt::ExceptionFrame;
-use librecalc_abi::{Error, Rect};
-use n0120_hardware::{EXTERNAL_FLASH_END, EXTERNAL_FLASH_START};
+use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
+use librecalc_abi::{Error, Rect, setting};
+use n0120_hardware::{EXTERNAL_FLASH_END, EXTERNAL_FLASH_START, Led, micros};
 
-use crate::{memory, process};
+use crate::{memory, process, settings};
+
+static mut EXAM_LED: Option<Led> = None;
+static mut LAST_LED_STATE: Option<bool> = None;
+
+pub fn init_led() {
+    let mut led = Led::new();
+    led.set_color(Rgb565::BLACK);
+    unsafe {
+        EXAM_LED = Some(led);
+        LAST_LED_STATE = Some(false);
+    }
+}
+
+fn update_exam_led() {
+    let exam_active = settings::get(setting::EXAM_MODE) == 1;
+    let should_light = if exam_active {
+        let now_us = micros();
+        ((now_us / 500_000) % 2) == 0
+    } else {
+        false
+    };
+
+    unsafe {
+        if LAST_LED_STATE == Some(should_light) {
+            return;
+        }
+        LAST_LED_STATE = Some(should_light);
+
+        if let Some(led) = (&raw mut EXAM_LED).as_mut().and_then(|opt| opt.as_mut()) {
+            if should_light {
+                // Orange vif en RGB565 (Rouge = 31/31, Vert = 20/63, Bleu = 0/31)
+                led.set_color(Rgb565::new(31, 20, 0));
+            } else {
+                led.set_color(Rgb565::BLACK);
+            }
+        }
+    }
+}
 
 #[unsafe(naked)]
 #[unsafe(export_name = "SVCall")]
@@ -56,6 +95,8 @@ extern "C" fn app_call(stack_ptr: usize) -> usize {
 }
 
 fn call(frame: &mut ExceptionFrame, owner: u32) -> Option<usize> {
+    update_exam_led();
+
     let mut next = None;
     let result = librecalc_abi::syscall_definitions!(
         kernel_dispatch,
@@ -63,20 +104,20 @@ fn call(frame: &mut ExceptionFrame, owner: u32) -> Option<usize> {
         &mut next,
         |address, length, write| {
             let in_flash = address >= EXTERNAL_FLASH_START
-                && address
-                    .checked_add(length)
-                    .is_some_and(|end| end <= EXTERNAL_FLASH_END);
+            && address
+            .checked_add(length)
+            .is_some_and(|end| end <= EXTERNAL_FLASH_END);
             if owner == 0
                 || memory::owns(owner, address as usize, length as usize)
                 || !write && in_flash
-            {
-                Ok(())
-            } else {
-                Err(Error::EFAULT)
-            }
+                {
+                    Ok(())
+                } else {
+                    Err(Error::EFAULT)
+                }
         },
         frame.r12(),
-        [frame.r0(), frame.r1(), frame.r2(), frame.r3()]
+                                                     [frame.r0(), frame.r1(), frame.r2(), frame.r3()]
     );
     if next.is_some() {
         return next;
