@@ -31,8 +31,6 @@ macro_rules! syscall_definitions {
             0x12 => fn apps(headers: &mut [u32]) -> u32 {
                 Ok(crate::process::apps(headers))
             }
-            /// Pauses this app and runs the one that launched it again; returns once this app runs
-            /// again. Fails with ENOENT when no app launched it.
             0x14 => fn pause() -> () {
                 *next = Some(crate::process::pause(owner)?);
                 Ok(())
@@ -67,9 +65,6 @@ macro_rules! syscall_definitions {
             0x22 => fn display_wait_for_vblank() -> () {
                 n0120_hardware::wait_for_vblank().then_some(()).ok_or(Error::ETIMEDOUT)
             }
-            0x30 => fn keyboard_scan() -> u64 {
-                Ok(crate::keyboard::scan(owner, next))
-            }
             0x40 => fn uptime() -> u64 {
                 Ok(n0120_hardware::micros())
             }
@@ -82,10 +77,6 @@ macro_rules! syscall_definitions {
                     }
                     n0120_hardware::sleep_until(end.min(n0120_hardware::micros() + 20_000));
                 }
-            }
-            // Bit 0: SHIFT for the next key. Bits 1-2: ALPHA, 1 for the next key, 2 locked.
-            0x32 => fn modifiers() -> u32 {
-                Ok(crate::keyboard::modifiers())
             }
             0x41 => fn sleep_us(microseconds: u32) -> () {
                 let end = n0120_hardware::micros() + u64::from(microseconds);
@@ -108,7 +99,6 @@ macro_rules! syscall_definitions {
     };
 }
 
-/// Writes `Key` and `CHARACTERS` from one list of keys.
 macro_rules! keys {
     ($($name:ident = $bit:literal $(=> $typed:expr)?,)*) => {
         #[repr(u8)]
@@ -116,9 +106,6 @@ macro_rules! keys {
         pub enum Key {
             $($name = $bit,)*
         }
-
-        /// What each key types, by its bit: alone, with SHIFT, with ALPHA (SHIFT + ALPHA is the
-        /// capital); 0 is nothing.
         pub const CHARACTERS: [[u8; 3]; 64] = {
             let mut table = [[0; 3]; 64];
             $($(table[$bit] = $typed;)?)*
@@ -127,7 +114,6 @@ macro_rules! keys {
     };
 }
 
-// Each key's bit in keyboard_scan (row × 6 + column), and what it types, as printed on the keys.
 keys! {
     Left = 0,
     Up = 1,
@@ -175,6 +161,10 @@ keys! {
     EE = 50 => [b'E', 0, 0],
     Ans = 51,
     EXE = 52,
+    // the kernel reports SHIFT and ALPHA (once or locked) for the presses in each scan.
+    ShiftOn = 61,
+    AlphaOn = 62,
+    AlphaLock = 63,
 }
 
 impl Key {
