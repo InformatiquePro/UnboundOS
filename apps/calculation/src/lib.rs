@@ -7,9 +7,9 @@ use alloc::boxed::Box;
 use alloc::string::{String as AllocString, ToString};
 use alloc::vec::Vec as AllocVec;
 use core::fmt::Write;
-use graphite_ui::{color::*, Align, Icon, Ui};
+use graphite_ui::{Align, Icon, Ui, color::*};
 use heapless::{String, Vec};
-use librecalc_abi::Key;
+use librecalc_abi::{Key, setting};
 use librecalc_math::{
     self as math, AngleMode, ComplexFormat, EvalSettings, MathContext, MathErr, Scalar,
 };
@@ -49,7 +49,6 @@ struct CalculatorApp {
     selected_row: Option<usize>,
     settings: EvalSettings,
     modal: Modal,
-    prev_keys: u64,
     _arena: Box<math::Arena>,
     math_ctx: MathContext,
 }
@@ -63,7 +62,6 @@ const TOOLBOX_CATEGORIES: [&str; 5] = [
 ];
 
 const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 5] = [
-    // (Libellé menu, Texte inséré, Décalage curseur vers la gauche après insertion)
     &[
         ("Dérivée d/dx(f, x)", "deriv(,x)", 3),
         ("Nombre dérivé f'(a)", "deriv(,x,)", 4),
@@ -103,6 +101,29 @@ const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 5] = [
 ],
 ];
 
+fn load_system_settings() -> EvalSettings {
+    let angle = match librecalc_abi::setting(setting::ANGLE_UNIT).unwrap_or(0) {
+        1 => AngleMode::Deg,
+        2 => AngleMode::Grad,
+        _ => AngleMode::Rad,
+    };
+    let complex = match librecalc_abi::setting(setting::COMPLEX_FORMAT).unwrap_or(0) {
+        2 => ComplexFormat::Polar,
+        _ => ComplexFormat::Cartesian,
+    };
+    let raw_prec = librecalc_abi::setting(setting::PRECISION).unwrap_or(10);
+    let precision = if (1..=14).contains(&raw_prec) {
+        raw_prec as u8
+    } else {
+        10
+    };
+    EvalSettings {
+        angle,
+        complex,
+        precision,
+    }
+}
+
 impl CalculatorApp {
     fn new() -> Self {
         let mut arena = Box::new(math::Arena::new());
@@ -112,9 +133,8 @@ impl CalculatorApp {
             cursor: 0,
             history: AllocVec::new(),
             selected_row: None,
-            settings: EvalSettings::default(),
+            settings: load_system_settings(),
             modal: Modal::None,
-            prev_keys: 0,
             _arena: arena,
             math_ctx: MathContext {
                 arena_ptr,
@@ -179,7 +199,6 @@ impl CalculatorApp {
     }
 
     fn execute(&mut self) {
-        // Si une ligne d'historique est sélectionnée, la recopier dans l'éditeur
         if let Some(idx) = self.selected_row {
             if let Some(item) = self.history.get(idx) {
                 let mut copied = String::<MAX_EXPR>::new();
@@ -198,7 +217,6 @@ impl CalculatorApp {
 
         let expr_display = trimmed.to_string();
 
-        // Détection d'affectation de variable : "expr -> A"
         let (eval_str, assign_var) = if let Some((lhs, rhs)) = trimmed.split_once("->") {
             let v = rhs.trim();
             if v.len() == 1 && v.as_bytes()[0].is_ascii_uppercase() {
@@ -216,7 +234,6 @@ impl CalculatorApp {
         let mut is_error = false;
         let mut final_scalar = Scalar::Undefined;
 
-        // Commandes CAS explicites (expand / factor / solve) -> passerelle CAS / KhiCAS
         if eval_str.starts_with("expand(")
             || eval_str.starts_with("factor(")
             || eval_str.starts_with("solve(")
@@ -233,7 +250,6 @@ impl CalculatorApp {
                     }
                 }
             } else {
-                // Pipeline standard : Parse -> Simplify -> Eval Exact & Approx via la bibliothèque partagée
                 math::reset_arena(&mut self.math_ctx);
                 match math::parse(&mut self.math_ctx, eval_str) {
                     Ok(ast) => {
@@ -256,23 +272,24 @@ impl CalculatorApp {
                                 let n1 = math::format_scalar(&sc, &self.settings, true, &mut b1);
                                 exact_str.push_str(core::str::from_utf8(&b1[..n1]).unwrap_or("?"));
 
-                                // Si l'expression simplifiée reste symbolique (ex: 2*√(3) ou 2*x), l'afficher en exact
                                 if !simp_str.is_empty()
                                     && simp_str.as_str() != exact_str.as_str()
-                                    && (simp_str.contains('√') || simp_str.contains('π') || simp_str.contains('x'))
+                                    && (simp_str.contains('√')
+                                    || simp_str.contains('π')
+                                    || simp_str.contains('x'))
                                     {
                                         exact_str.clear();
                                         exact_str.push_str(&simp_str);
                                     }
 
-                                    if let Ok(ap_sc) = math::eval_approx(&self.math_ctx, simp, &self.settings) {
+                                    if let Ok(ap_sc) = math::eval_approx(&self.math_ctx, simp, &self.settings)
+                                    {
                                         let mut b2 = [0u8; 48];
                                         let n2 = math::format_scalar(&ap_sc, &self.settings, false, &mut b2);
                                         approx_str.push_str(core::str::from_utf8(&b2[..n2]).unwrap_or(""));
                                     }
                             }
                             Err(MathErr::UndefinedSymbol) if !simp_str.is_empty() => {
-                                // Expression symbolique pure (ex: deriv(x^3, x) -> 3*x^2)
                                 exact_str.push_str(&simp_str);
                             }
                             Err(err) => {
@@ -288,7 +305,6 @@ impl CalculatorApp {
                 }
             }
 
-            // Libérer la mémoire de l'arène entre deux calculs
             math::reset_arena(&mut self.math_ctx);
 
             if self.history.len() >= MAX_HISTORY {
@@ -307,40 +323,43 @@ impl CalculatorApp {
             self.cursor = 0;
     }
 
-    fn handle_keys(&mut self) {
-        let keys = librecalc_abi::keyboard_scan().unwrap_or(0);
-        let pressed = keys & !self.prev_keys;
-        self.prev_keys = keys;
-
-        if pressed == 0 || self.modal != Modal::None {
+    fn handle_keys(&mut self, ui: &mut Ui) {
+        if self.modal != Modal::None {
             return;
         }
 
-        let mods = librecalc_abi::modifiers().unwrap_or(0);
-        let shift = (mods & 1) != 0;
-        let alpha = (mods & 6) != 0;
-        let hit = |k: Key| (pressed & (1u64 << (k as u8))) != 0;
+        let shift = ui.pressed(Key::ShiftOn) || ui.pressed(Key::Shift);
+        let alpha =
+        ui.pressed(Key::AlphaOn) || ui.pressed(Key::AlphaLock) || ui.pressed(Key::Alpha);
 
-        if hit(Key::Back) {
+        if ui.take(Key::Back) {
             if !self.input.is_empty() {
                 self.input.clear();
                 self.cursor = 0;
                 self.selected_row = None;
             } else {
-                let _ = librecalc_abi::exit(0);
+                ui.exit(0);
             }
             return;
         }
 
-        if hit(Key::Left) {
-            if shift { self.cursor = 0; } else { self.move_left(); }
+        if ui.take(Key::Left) {
+            if shift {
+                self.cursor = 0;
+            } else {
+                self.move_left();
+            }
             return;
         }
-        if hit(Key::Right) {
-            if shift { self.cursor = self.input.len(); } else { self.move_right(); }
+        if ui.take(Key::Right) {
+            if shift {
+                self.cursor = self.input.len();
+            } else {
+                self.move_right();
+            }
             return;
         }
-        if hit(Key::Up) {
+        if ui.take(Key::Up) {
             if !self.history.is_empty() {
                 self.selected_row = Some(match self.selected_row {
                     None => self.history.len() - 1,
@@ -349,7 +368,7 @@ impl CalculatorApp {
             }
             return;
         }
-        if hit(Key::Down) {
+        if ui.take(Key::Down) {
             if let Some(i) = self.selected_row {
                 if i + 1 < self.history.len() {
                     self.selected_row = Some(i + 1);
@@ -360,9 +379,13 @@ impl CalculatorApp {
             return;
         }
 
-        if hit(Key::OK) || hit(Key::EXE) {
+        if ui.take(Key::EXE) {
+            self.execute();
+            return;
+        }
+        if ui.take(Key::OK) {
             if let Some(idx) = self.selected_row {
-                if hit(Key::OK) && !shift {
+                if !shift {
                     self.modal = Modal::Inspect(idx);
                     return;
                 }
@@ -371,12 +394,17 @@ impl CalculatorApp {
             return;
         }
 
+        if ui.take(Key::Backspace) {
+            self.backspace();
+            return;
+        }
+
         if !alpha {
-            if hit(Key::Toolbox) {
+            if ui.take(Key::Toolbox) {
                 self.modal = Modal::ToolboxCategory;
                 return;
             }
-            if hit(Key::Var) {
+            if ui.take(Key::Var) {
                 if shift {
                     self.insert("->");
                 } else {
@@ -384,51 +412,47 @@ impl CalculatorApp {
                 }
                 return;
             }
-            if hit(Key::Backspace) {
-                self.backspace();
-                return;
-            }
-            if hit(Key::Ans) {
+            if ui.take(Key::Ans) {
                 self.insert("Ans");
                 return;
             }
-            if hit(Key::Sin) {
+            if ui.take(Key::Sin) {
                 self.insert(if shift { "asin(" } else { "sin(" });
                 return;
             }
-            if hit(Key::Cos) {
+            if ui.take(Key::Cos) {
                 self.insert(if shift { "acos(" } else { "cos(" });
                 return;
             }
-            if hit(Key::Tan) {
+            if ui.take(Key::Tan) {
                 self.insert(if shift { "atan(" } else { "tan(" });
                 return;
             }
-            if hit(Key::Ln) {
+            if ui.take(Key::Ln) {
                 self.insert(if shift { "exp(" } else { "ln(" });
                 return;
             }
-            if hit(Key::Log) {
+            if ui.take(Key::Log) {
                 self.insert(if shift { "10^(" } else { "log(" });
                 return;
             }
-            if hit(Key::Sqrt) {
+            if ui.take(Key::Sqrt) {
                 self.insert(if shift { "^(1/" } else { "√(" });
                 return;
             }
-            if hit(Key::Square) {
+            if ui.take(Key::Square) {
                 self.insert("^2");
                 return;
             }
-            if hit(Key::Exp) {
+            if ui.take(Key::Exp) {
                 self.insert(if shift { "i" } else { "e" });
                 return;
             }
-            if hit(Key::Pi) {
+            if ui.take(Key::Pi) {
                 self.insert("π");
                 return;
             }
-            if hit(Key::XNT) {
+            if ui.take(Key::XNT) {
                 if self.cursor > 0 && self.input.as_bytes()[self.cursor - 1] == b'x' {
                     self.backspace();
                     self.insert("n");
@@ -441,26 +465,19 @@ impl CalculatorApp {
                 return;
             }
             if self.input.is_empty()
-                && (hit(Key::Plus)
-                || hit(Key::Minus)
-                || hit(Key::Multiplication)
-                || hit(Key::Division)
-                || hit(Key::Power))
+                && (ui.pressed(Key::Plus)
+                || ui.pressed(Key::Minus)
+                || ui.pressed(Key::Multiplication)
+                || ui.pressed(Key::Division)
+                || ui.pressed(Key::Power))
                 {
                     self.insert("Ans");
                 }
-        } else if hit(Key::Backspace) {
-            self.backspace();
-            return;
         }
 
-        for bit in 0..64u8 {
-            if (pressed & (1u64 << bit)) != 0 {
-                if let Some(ch) = graphite_ui::character(bit, shift, alpha) {
-                    let mut buf = [0u8; 4];
-                    self.insert(ch.encode_utf8(&mut buf));
-                }
-            }
+        while let Some(ch) = ui.typed() {
+            let mut buf = [0u8; 4];
+            self.insert(ch.encode_utf8(&mut buf));
         }
     }
 }
@@ -485,9 +502,12 @@ fn main() -> u32 {
 }
 
 fn render(ui: &mut Ui, app: &mut CalculatorApp) {
-    app.handle_keys();
+    app.handle_keys(ui);
 
-    let mods = librecalc_abi::modifiers().unwrap_or(0);
+    let shift = ui.pressed(Key::ShiftOn) || ui.pressed(Key::Shift);
+    let alpha_lock = ui.pressed(Key::AlphaLock);
+    let alpha_on = ui.pressed(Key::AlphaOn) || ui.pressed(Key::Alpha);
+
     let mut status = String::<40>::new();
     let angle_str = match app.settings.angle {
         AngleMode::Rad => "RAD",
@@ -498,17 +518,19 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
         status,
         "Calcul  [{}]{}",
         angle_str,
-        match (mods & 1 != 0, (mods >> 1) & 3) {
-            (true, _) => "  SHIFT",
-                   (_, 1) => "  alpha",
-                   (_, 2) => "  ALPHA",
-                   _ => "",
+        if shift {
+            "  SHIFT"
+        } else if alpha_lock {
+            "  ALPHA"
+        } else if alpha_on {
+            "  alpha"
+        } else {
+            ""
         }
     );
     ui.status_bar(&status);
 
     ui.column().grow(1).padding(6, 4).gap(4).show(|ui| {
-        // Historique des calculs
         ui.column().scroll().grow(1).gap(4).show(|ui| {
             if app.history.is_empty() {
                 ui.text("Calcul exact, complexes, dérivées, intégrales. [Toolbox] / [Var]");
@@ -533,7 +555,6 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
             }
         });
 
-        // Ligne d'édition + raccourcis Angle / Réglages
         ui.row().gap(4).align(Align::Center).show(|ui| {
             let mut prompt = String::<MAX_EXPR>::new();
             let _ = prompt.push_str(&app.input[..app.cursor]);
@@ -561,10 +582,11 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     match app.modal {
         Modal::None => {}
         Modal::ToolboxCategory => {
-            ui.menu("Boîte à outils", &TOOLBOX_CATEGORIES).on_change(|picked| {
+            ui.menu("Boîte à outils", &TOOLBOX_CATEGORIES)
+            .on_change(|picked| {
                 app.modal = match picked {
                     Some(cat) => Modal::ToolboxItems(cat),
-                                                                     None => Modal::None,
+                       None => Modal::None,
                 };
             });
         }
@@ -574,7 +596,8 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
             for &(lbl, _, _) in items {
                 let _ = labels.push(lbl);
             }
-            ui.menu(TOOLBOX_CATEGORIES[cat], &labels).on_change(|picked| {
+            ui.menu(TOOLBOX_CATEGORIES[cat], &labels)
+            .on_change(|picked| {
                 app.modal = Modal::None;
                 if let Some(i) = picked {
                     let (_, snippet, back_steps) = items[i];
@@ -587,8 +610,8 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
         }
         Modal::Variables => {
             let names = [
-                "Ans", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
-                "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+                "Ans", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O",
+                "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
             ];
             ui.menu("Variables stockées", &names).on_change(|picked| {
                 app.modal = Modal::None;
@@ -658,4 +681,3 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
         }
     }
 }
-

@@ -1,0 +1,11 @@
+[package]
+name = "librecalc-settings"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+graphite-ui = { path = "../../ui" }
+librecalc-abi = { path = "../../kernel/abi" }

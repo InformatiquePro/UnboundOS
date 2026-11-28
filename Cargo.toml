@@ -2,6 +2,7 @@
 members = [
     "apps/calculation",
     "apps/hello",
+    "apps/settings",
     "apps/home",
     "bootloader",
     "hardware",

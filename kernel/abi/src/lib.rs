@@ -15,11 +15,30 @@ pub const MATH_LIBRARY: u32 = 0x900C_0000;
 pub const APP_FLASH: core::ops::Range<u32> = 0x9010_0000..SETTINGS;
 pub const SETTINGS: u32 = 0x903F_0000;
 
-
 pub mod setting {
+    /// 0 = Sombre, 1 = Clair
     pub const THEME: u32 = 0;
+    /// 0 = Radians, 1 = Degrés, 2 = Grad
+    pub const ANGLE_UNIT: u32 = 1;
+    /// 0 = Décimal, 1 = Scientifique, 2 = Ingénieur
+    pub const DISPLAY_MODE: u32 = 2;
+    /// Nombre de chiffres significatifs (1..=14, 0 = défaut 10)
+    pub const PRECISION: u32 = 3;
+    /// 0 = Naturelle, 1 = En ligne
+    pub const INPUT_FORMAT: u32 = 4;
+    /// 0 = Réel, 1 = Algébrique (a+bi), 2 = Exponentielle (r·e^iθ)
+    pub const COMPLEX_FORMAT: u32 = 5;
+    /// 0 = Grand, 1 = Petit
+    pub const PYTHON_FONT: u32 = 6;
+    /// 0 = Français, 1 = English
+    pub const LANGUAGE: u32 = 7;
+    /// Luminosité (0..=100, 0 = défaut 80)
+    pub const BRIGHTNESS: u32 = 8;
+    /// 0 = Désactivé, 1 = Activé (Mode examen démo)
+    pub const EXAM_MODE: u32 = 9;
     pub const COUNT: usize = 1;
 }
+
 crate::syscall_definitions!(app_calls);
 
 fn call(number: u32, [a0, a1, a2, a3]: [u32; 4]) -> Result<u64, Error> {

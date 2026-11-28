@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![no_std]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::ToString;
+use graphite_ui::{Align, Font, Icon};
+use librecalc_abi::{Key, setting};
+
+
+librecalc_abi::app!("Paramètres", main, 1);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Main,
+    Precision,
+    Exam,
+    About,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    Fr,
+    En,
+}
+
+impl Lang {
+    fn current() -> Self {
+        if librecalc_abi::setting(setting::LANGUAGE) == Ok(1) {
+            Lang::En
+        } else {
+            Lang::Fr
+        }
+    }
+
+    fn tr(self, fr: &'static str, en: &'static str) -> &'static str {
+        match self {
+            Lang::Fr => fr,
+            Lang::En => en,
+        }
+    }
+}
+
+fn read_u32(key: u32, default: u32) -> u32 {
+    librecalc_abi::setting(key).unwrap_or(default)
+}
+
+fn get_precision() -> u32 {
+    let raw = read_u32(setting::PRECISION, 10);
+    if (1..=14).contains(&raw) { raw } else { 10 }
+}
+
+fn get_brightness() -> i16 {
+    let raw = read_u32(setting::BRIGHTNESS, 80);
+    if raw == 0 {
+        80
+    } else {
+        (raw.min(100)) as i16
+    }
+}
+
+fn parse_precision_safe(input: &str) -> Option<u32> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: i32 = trimmed.parse().ok()?;
+    if (1..=14).contains(&val) {
+        Some(val as u32)
+    } else {
+        None
+    }
+}
+
+fn main() -> u32 {
+    let mut page = Page::Main;
+    let mut precision_input = format!("{}", get_precision());
+    let mut precision_error = false;
+
+    graphite_ui::run(|ui| {
+        let lang = Lang::current();
+
+        if page != Page::Main && ui.take(Key::Back) {
+            page = Page::Main;
+            precision_error = false;
+        }
+
+        let exam_active = read_u32(setting::EXAM_MODE, 0) == 1;
+        let now_ms = librecalc_abi::uptime().unwrap_or(0) / 1_000;
+        let led_on = exam_active && ((now_ms / 400) % 2 == 0);
+
+        let title = match page {
+            Page::Main => lang.tr("Paramètres", "Settings"),
+                     Page::Precision => lang.tr("Chiffres significatifs", "Significant figures"),
+                     Page::Exam => lang.tr("Mode examen", "Exam mode"),
+                     Page::About => lang.tr("À propos", "About"),
+        };
+        ui.status_bar(title);
+
+        let surface = ui.theme.surface;
+        let secondary = ui.theme.secondary;
+        let accent = ui.theme.accent;
+        let danger = 0xF800u16;
+
+        if exam_active {
+            let led_color = if led_on { danger } else { surface };
+            ui.row()
+            .background(surface)
+            .padding(10, 4)
+            .gap(8)
+            .align(Align::Center)
+            .show(|ui| {
+                ui.column()
+                .width(10)
+                .height(10)
+                .radius(5)
+                .background(led_color)
+                .show(|_| {});
+                ui.text(lang.tr(
+                    "Mode examen actif (Démo)",
+                                "Exam mode active (Demo)",
+                ))
+                .font(Font::Small)
+                .color(danger)
+                .grow(1);
+            });
+        }
+
+        ui.column().scroll().grow(1).padding(10, 6).gap(6).show(|ui| {
+            match page {
+                Page::Main => {
+                    // 1. Unité d'angle
+                    let angle_opts = [
+                        lang.tr("Radians", "Radians"),
+                                                                lang.tr("Degrés", "Degrees"),
+                                                                lang.tr("Grad", "Gradians"),
+                    ];
+                    let angle_idx = (read_u32(setting::ANGLE_UNIT, 0) as usize) % angle_opts.len();
+                    if ui
+                        .list_row(
+                            Icon::CircleDashed,
+                            lang.tr("Unité d'angle", "Angle measure"),
+                                  angle_opts[angle_idx],
+                        )
+                        .clicked
+                        {
+                            let next = (angle_idx + 1) % angle_opts.len();
+                            let _ = librecalc_abi::set_setting(setting::ANGLE_UNIT, next as u32);
+                        }
+
+                        // 2. Format de résultat
+                        let fmt_opts = [
+                            lang.tr("Décimal", "Decimal"),
+                                                                lang.tr("Scientifique", "Scientific"),
+                                                                lang.tr("Ingénieur", "Engineering"),
+                        ];
+                        let fmt_idx = (read_u32(setting::DISPLAY_MODE, 0) as usize) % fmt_opts.len();
+                        if ui
+                            .list_row(
+                                Icon::CircleDashed,
+                                lang.tr("Format résultat", "Result format"),
+                                      fmt_opts[fmt_idx],
+                            )
+                            .clicked
+                            {
+                                let next = (fmt_idx + 1) % fmt_opts.len();
+                                let _ = librecalc_abi::set_setting(setting::DISPLAY_MODE, next as u32);
+                            }
+
+                            // 3. Chiffres significatifs (1..=14)
+                            let prec_val = format!("{}", get_precision());
+                            if ui
+                                .list_row(
+                                    Icon::CircleDashed,
+                                    lang.tr("Chiffres signif.", "Significant figs"),
+                                          &prec_val,
+                                )
+                                .clicked
+                                {
+                                    precision_input = get_precision().to_string();
+                                    precision_error = false;
+                                    page = Page::Precision;
+                                }
+
+                                // 4. Format d'écriture
+                                let input_opts = [
+                                    lang.tr("Naturelle", "Natural"),
+                                                                lang.tr("En ligne", "Linear"),
+                                ];
+                                let input_idx =
+                                (read_u32(setting::INPUT_FORMAT, 0) as usize) % input_opts.len();
+                                if ui
+                                    .list_row(
+                                        Icon::CircleDashed,
+                                        lang.tr("Format écriture", "Input format"),
+                                              input_opts[input_idx],
+                                    )
+                                    .clicked
+                                    {
+                                        let next = (input_idx + 1) % input_opts.len();
+                                        let _ = librecalc_abi::set_setting(setting::INPUT_FORMAT, next as u32);
+                                    }
+
+                                    // 5. Forme complexe
+                                    let cplx_opts = [
+                                        lang.tr("Réel", "Real"),
+                                                                lang.tr("Algébrique", "Cartesian"),
+                                                                lang.tr("Exponentielle", "Polar"),
+                                    ];
+                                    let cplx_idx =
+                                    (read_u32(setting::COMPLEX_FORMAT, 0) as usize) % cplx_opts.len();
+                                    if ui
+                                        .list_row(
+                                            Icon::CircleDashed,
+                                            lang.tr("Forme complexe", "Complex format"),
+                                                  cplx_opts[cplx_idx],
+                                        )
+                                        .clicked
+                                        {
+                                            let next = (cplx_idx + 1) % cplx_opts.len();
+                                            let _ = librecalc_abi::set_setting(setting::COMPLEX_FORMAT, next as u32);
+                                        }
+
+                                        // 6. Thème clair / sombre
+                                        let light = librecalc_abi::setting(setting::THEME) == Ok(1);
+                                        ui.toggle(lang.tr("Thème clair", "Light theme"), light)
+                                        .on_change(|light| {
+                                            let _ = librecalc_abi::set_setting(setting::THEME, light.into());
+                                        });
+
+                                        // 7. Luminosité (Slider)
+                                        let bright = get_brightness();
+                                        ui.slider(lang.tr("Luminosité", "Brightness"), bright, 100)
+                                        .on_change(|new_val| {
+                                            let clamped = new_val.clamp(5, 100) as u32;
+                                            let _ = librecalc_abi::set_setting(setting::BRIGHTNESS, clamped);
+                                        });
+
+                                        // 8. Police Python
+                                        let py_opts = [lang.tr("Grand", "Large"), lang.tr("Petit", "Small")];
+                                        let py_idx = (read_u32(setting::PYTHON_FONT, 0) as usize) % py_opts.len();
+                                        if ui
+                                            .list_row(
+                                                Icon::CircleDashed,
+                                                lang.tr("Police Python", "Python font"),
+                                                      py_opts[py_idx],
+                                            )
+                                            .clicked
+                                            {
+                                                let next = (py_idx + 1) % py_opts.len();
+                                                let _ = librecalc_abi::set_setting(setting::PYTHON_FONT, next as u32);
+                                            }
+
+                                            // 9. Langue
+                                            let lang_label = match lang {
+                                                Lang::Fr => "Français",
+                                                Lang::En => "English",
+                                            };
+                                            if ui
+                                                .list_row(
+                                                    Icon::CircleDashed,
+                                                    lang.tr("Langue", "Language"),
+                                                          lang_label,
+                                                )
+                                                .clicked
+                                                {
+                                                    let next = if lang == Lang::Fr { 1 } else { 0 };
+                                                    let _ = librecalc_abi::set_setting(setting::LANGUAGE, next);
+                                                }
+
+                                                // 10. Mode examen
+                                                let exam_status = if exam_active {
+                                                    lang.tr("Activé", "Active")
+                                                } else {
+                                                    lang.tr("Désactivé", "Off")
+                                                };
+                                                if ui
+                                                    .list_row(
+                                                        Icon::CircleDashed,
+                                                        lang.tr("Mode examen", "Exam mode"),
+                                                              exam_status,
+                                                    )
+                                                    .clicked
+                                                    {
+                                                        page = Page::Exam;
+                                                    }
+
+                                                    // 11. À propos
+                                                    if ui
+                                                        .list_row(
+                                                            Icon::CircleDashed,
+                                                            lang.tr("À propos", "About"),
+                                                                  "LibreCalc",
+                                                        )
+                                                        .clicked
+                                                        {
+                                                            page = Page::About;
+                                                        }
+                }
+
+                Page::Precision => {
+                    ui.text(lang.tr(
+                        "Entrez une valeur entre 1 et 14 :",
+                        "Enter a value between 1 and 14:",
+                    ))
+                    .font(Font::Body);
+
+                    ui.text_field("1..14", &precision_input)
+                    .on_change(|new_text| {
+                        precision_input = new_text;
+                        precision_error = false;
+                    });
+
+                    if precision_error {
+                        ui.text(lang.tr(
+                            "Valeur invalide : choisissez un entier de 1 à 14.",
+                            "Invalid value: enter an integer from 1 to 14.",
+                        ))
+                        .font(Font::Small)
+                        .color(danger);
+                    }
+
+                    if ui.button(lang.tr("Valider", "Confirm")).clicked {
+                        match parse_precision_safe(&precision_input) {
+                            Some(valid) => {
+                                let _ =
+                                librecalc_abi::set_setting(setting::PRECISION, valid);
+                                page = Page::Main;
+                            }
+                            None => {
+                                precision_error = true;
+                            }
+                        }
+                    }
+
+                    if ui.button(lang.tr("Annuler", "Cancel")).clicked {
+                        precision_error = false;
+                        page = Page::Main;
+                    }
+                }
+
+                Page::Exam => {
+                    ui.row()
+                    .background(surface)
+                    .radius(10)
+                    .padding(10, 8)
+                    .gap(10)
+                    .align(Align::Center)
+                    .show(|ui| {
+                        ui.column()
+                        .width(14)
+                        .height(14)
+                        .radius(7)
+                        .background(if led_on { danger } else { secondary })
+                        .show(|_| {});
+                        ui.text(if exam_active {
+                            lang.tr("LED Examen : Clignotement actif", "Exam LED: Blinking")
+                        } else {
+                            lang.tr("LED Examen : Éteinte", "Exam LED: Off")
+                        })
+                        .font(Font::BodyStrong)
+                        .grow(1);
+                    });
+
+                    ui.text(lang.tr(
+                        "Mode développement : active l'indicateur LED clignotant et le drapeau examen. Désactivable à tout moment sans câble.",
+                        "Developer mode: enables blinking LED indicator and exam flag. Can be disabled anytime without a cable.",
+                    ))
+                    .font(Font::Small)
+                    .color(secondary);
+
+                    let toggle_label = if exam_active {
+                        lang.tr("Désactiver le mode examen", "Disable exam mode")
+                    } else {
+                        lang.tr("Activer le mode examen (Démo)", "Enable exam mode (Demo)")
+                    };
+
+                    if ui.button(toggle_label).clicked {
+                        let next = if exam_active { 0 } else { 1 };
+                        let _ = librecalc_abi::set_setting(setting::EXAM_MODE, next);
+                    }
+
+                    if ui.button(lang.tr("Retour", "Back")).clicked {
+                        page = Page::Main;
+                    }
+                }
+
+                Page::About => {
+                    let mut os_buf = [0u8; 32];
+                    let mut abi_buf = [0u8; 32];
+                    let os_ver = librecalc_abi::os_version(&mut os_buf).unwrap_or("0.1.0");
+                    let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.0.0");
+
+                    let bat_raw = librecalc_abi::battery().unwrap_or(0);
+                    let bat_pct = bat_raw & 0xFF;
+                    let charging = (bat_raw >> 8) != 0;
+                    let bat_str = if charging {
+                        format!("{bat_pct}% ⚡")
+                    } else {
+                        format!("{bat_pct}%")
+                    };
+
+                    let uptime_s = librecalc_abi::uptime().unwrap_or(0) / 1_000_000;
+                    let uptime_str = format!("{}m {}s", uptime_s / 60, uptime_s % 60);
+
+                    let rows = [
+                        ("LibreCalc OS", os_ver),
+                                                                ("ABI", abi_ver),
+                                                                (lang.tr("Modèle", "Hardware"), "NumWorks N0120"),
+                                                                (lang.tr("Batterie", "Battery"), &bat_str),
+                                                                (lang.tr("Activité", "Uptime"), &uptime_str),
+                    ];
+
+                    for (k, v) in rows {
+                        ui.row()
+                        .background(surface)
+                        .radius(8)
+                        .padding(10, 6)
+                        .align(Align::Center)
+                        .show(|ui| {
+                            ui.text(k).font(Font::BodyStrong).grow(1);
+                            ui.text(v).font(Font::Body).color(accent);
+                        });
+                    }
+
+                    if ui.button(lang.tr("Retour", "Back")).clicked {
+                        page = Page::Main;
+                    }
+                }
+            }
+        });
+    })
+}
