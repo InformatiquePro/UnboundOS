@@ -36,7 +36,7 @@ pub mod setting {
     pub const BRIGHTNESS: u32 = 8;
     /// 0 = Désactivé, 1 = Activé (Mode examen démo)
     pub const EXAM_MODE: u32 = 9;
-    pub const COUNT: usize = 1;
+    pub const COUNT: usize = 10;
 }
 
 crate::syscall_definitions!(app_calls);
