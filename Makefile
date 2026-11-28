@@ -12,6 +12,7 @@ KERNEL_BIN := $(BUILD)/librecalc-kernel.bin
 TRAMPOLINE_BIN := $(BUILD)/librecalc-bootloader-table.bin
 APPS_BIN := $(BUILD)/apps.bin
 LIBRARY_BIN := $(BUILD)/graphite-ui.bin
+MATH_LIBRARY_BIN := $(BUILD)/librecalc-math.bin
 STATE ?= emulator/state
 APPS := home $(filter-out home,$(notdir $(wildcard apps/*)))
 BOOT ?= home
@@ -19,7 +20,7 @@ BOOT ?= home
 .PHONY: all help clean bootloader kernel flash-virtual panel run-panel
 
 all: bootloader kernel
-	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(KERNEL_BIN) $(LIBRARY_BIN) $(APPS_BIN) $(BUILD)/librecalc.dfu
+	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(KERNEL_BIN) $(LIBRARY_BIN) $(MATH_LIBRARY_BIN) $(APPS_BIN) $(BUILD)/librecalc.dfu
 
 help:
 	@echo 'make                         build the bootloader, kernel, and combined DFU'
@@ -41,6 +42,9 @@ kernel: | $(BUILD)
 	cargo build --release --package graphite-ui-library
 	$(LLD) -T tools/library.ld --gc-sections target/thumbv7em-none-eabihf/release/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
 	$(OBJCOPY) -O binary $(BUILD)/graphite-ui.elf $(LIBRARY_BIN)
+	cargo build --release --package librecalc-math-library
+	$(LLD) -T tools/math-library.ld --gc-sections target/thumbv7em-none-eabihf/release/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
+	$(OBJCOPY) -O binary $(BUILD)/librecalc-math.elf $(MATH_LIBRARY_BIN)
 	cargo build --release $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash)
 	: > $(APPS_BIN)
 	for app in $(APPS); do \

@@ -693,6 +693,7 @@ dependencies = [
  "graphite-ui",
  "heapless",
  "librecalc-abi",
+ "librecalc-math",
 ]
 
 [[package]]
@@ -720,6 +721,23 @@ dependencies = [
  "embedded-graphics",
  "librecalc-abi",
  "n0120-hardware",
+]
+
+[[package]]
+name = "librecalc-math"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "librecalc-abi",
+]
+
+[[package]]
+name = "librecalc-math-library"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "librecalc-abi",
+ "librecalc-math",
 ]
 
 [[package]]

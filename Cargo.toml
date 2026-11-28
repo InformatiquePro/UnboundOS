@@ -1,5 +1,17 @@
 [workspace]
-members = ["apps/hello", "apps/home", "apps/calculation", "bootloader", "hardware", "kernel", "kernel/abi", "ui", "ui/library"]
+members = [
+    "apps/calculation",
+    "apps/hello",
+    "apps/home",
+    "bootloader",
+    "hardware",
+    "kernel",
+    "kernel/abi",
+    "math",
+    "math/library",
+    "ui",
+    "ui/library",
+]
 resolver = "3"
 
 [workspace.package]

@@ -1,0 +1,19 @@
+math/
+├── Cargo.toml
+├── library/
+│   ├── Cargo.toml
+│   └── src/
+│       └── lib.rs
+└── src/
+    ├── lib.rs
+    ├── abi.rs
+    ├── arena.rs
+    ├── parser.rs
+    ├── simplify.rs
+    ├── diff.rs
+    ├── bytecode.rs
+    ├── vm.rs
+    ├── calculus.rs
+    ├── solvers.rs
+    ├── linalg.rs
+    └── stats_prob.rs
