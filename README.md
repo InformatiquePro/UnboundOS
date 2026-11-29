@@ -3,6 +3,8 @@
 LibreCalc is an experimental, independent operating system project for the
 NumWorks N0120 calculator.
 
+**NOTE** : This is the dev channel; this version contains more features than the main branch, but also comes with more bugs! Currently, LibreCalc on the dev branch is in Alpha.
+
 ## Installation
 You need an exploit like [Wirehax](https://github.com/numcrack/wirehax) to unlock the stock bootloader and overwrite it with LibreCalc.
 
