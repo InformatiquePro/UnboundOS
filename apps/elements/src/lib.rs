@@ -5,7 +5,7 @@ mod data;
 
 use core::fmt::{self, Write};
 use data::{ELEMENTS, Element, Family, unpack};
-use graphite_ui::{Align, Icon, Ui, color::*};
+use graphite_ui::{Align, Font, Icon, Ui, color::*};
 use librecalc_abi::Key;
 
 librecalc_abi::app!("Elements", main, graphite_ui::app_icon(Icon::CircleDashed, SKY_500));
@@ -108,34 +108,34 @@ fn main() -> u32 {
 
 fn render(ui: &mut Ui, state: &mut State) {
     if state.details {
-        if ui.take(Key::Back) {
+        if ui.pressed(Key::Back) {
             state.details = false;
             return;
         }
-        if ui.take(Key::Left) {
+        if ui.pressed(Key::Left) {
             state.selected = if state.selected == 0 {
                 ELEMENTS.len() - 1
             } else {
                 state.selected - 1
             };
-        } else if ui.take(Key::Right) {
+        } else if ui.pressed(Key::Right) {
             state.selected = (state.selected + 1) % ELEMENTS.len();
         }
         render_details(ui, &ELEMENTS[state.selected]);
     } else {
-        if ui.take(Key::Back) {
+        if ui.pressed(Key::Back) {
             ui.exit(0);
             return;
         }
-        if ui.take(Key::Left) {
+        if ui.pressed(Key::Left) {
             state.selected = move_selection(state.selected, 0, -1);
-        } else if ui.take(Key::Right) {
+        } else if ui.pressed(Key::Right) {
             state.selected = move_selection(state.selected, 0, 1);
-        } else if ui.take(Key::Up) {
+        } else if ui.pressed(Key::Up) {
             state.selected = move_selection(state.selected, -1, 0);
-        } else if ui.take(Key::Down) {
+        } else if ui.pressed(Key::Down) {
             state.selected = move_selection(state.selected, 1, 0);
-        } else if ui.take(Key::OK) || ui.take(Key::EXE) {
+        } else if ui.pressed(Key::OK) || ui.pressed(Key::EXE) {
             state.details = true;
             return;
         }
@@ -156,9 +156,9 @@ fn render_table(ui: &mut Ui, state: &mut State) {
     );
     ui.status_bar(header.as_str());
 
-    ui.column().grow(1).padding(4, 2).gap(2).show(|ui| {
-        ui.grid(18).gap(1).show(|ui| {
-            for r in 0..9u8 {
+    ui.column().grow(1).padding(4, 2).gap(1).show(|ui| {
+        for r in 0..9u8 {
+            ui.row().gap(1).show(|ui| {
                 for c in 0..18u8 {
                     if let Some(idx) = find_by_pos(r, c) {
                         let item = &ELEMENTS[idx];
@@ -172,7 +172,7 @@ fn render_table(ui: &mut Ui, state: &mut State) {
                         .radius(2)
                         .align(Align::Center)
                         .show(|ui| {
-                            ui.text(unpack(&item.symbol)).color(fg).size(10);
+                            ui.text(unpack(&item.symbol)).color(fg).font(Font::Small);
                         });
                     } else {
                         let placeholder = if (r == 5 || r == 6) && c == 2 { "*" } else { "" };
@@ -182,18 +182,20 @@ fn render_table(ui: &mut Ui, state: &mut State) {
                         .align(Align::Center)
                         .show(|ui| {
                             if !placeholder.is_empty() {
-                                ui.text(placeholder).color(NEUTRAL_400).size(10);
+                                ui.text(placeholder).color(NEUTRAL_400).font(Font::Small);
                             }
                         });
                     }
                 }
-            }
-        });
+            });
+        }
 
         ui.row().padding(2, 1).gap(6).align(Align::Center).show(|ui| {
-            ui.text(el.family.label()).color(SKY_400).size(11);
+            ui.text(el.family.label()).color(SKY_400).font(Font::Small);
             ui.spacer();
-            ui.text("OK: Fiche  Fleches: Naviguer").color(NEUTRAL_400).size(10);
+            ui.text("OK: Fiche  Fleches: Naviguer")
+            .color(NEUTRAL_400)
+            .font(Font::Small);
         });
     });
 }
@@ -205,9 +207,9 @@ fn info_row(ui: &mut Ui, label: &str, value: &str) {
     .radius(4)
     .align(Align::Center)
     .show(|ui| {
-        ui.text(label).color(SKY_300).size(12);
+        ui.text(label).color(SKY_300).font(Font::Small);
         ui.spacer();
-        ui.text(value).color(WHITE).size(12);
+        ui.text(value).color(WHITE).font(Font::Small);
     });
 }
 
@@ -259,10 +261,10 @@ fn render_details(ui: &mut Ui, el: &Element) {
         ui.column().padding(4, 4).show(|ui| {
             ui.text("Valeurs donnees pour T = 0 °C et P = 1 atm")
             .color(NEUTRAL_400)
-            .size(10);
+            .font(Font::Small);
             ui.text("(masse volumique et pression pour temperature ambiante).")
             .color(NEUTRAL_400)
-            .size(10);
+            .font(Font::Small);
         });
     });
 }
