@@ -406,10 +406,11 @@ fn main() -> u32 {
                     let s = raw_time & 0xFF;
                     let full_time = format!("{:02}:{:02}:{:02}", h, m, s);
 
+                    // Carte d'affichage de l'heure actuelle
                     ui.row()
                     .background(surface)
                     .radius(10)
-                    .padding(12, 10)
+                    .padding(12, 8)
                     .align(Align::Center)
                     .show(|ui| {
                         ui.text(lang.tr("Heure actuelle", "Current time"))
@@ -418,21 +419,47 @@ fn main() -> u32 {
                         ui.text(&full_time).font(Font::BodyStrong).color(accent);
                     });
 
-                    if ui.button(lang.tr("+ 1 heure", "+ 1 hour")).clicked {
-                        let _ = librecalc_abi::set_time((h + 1) % 24, m, 0);
-                    }
+                    // Ligne 1 : Heures (-1h / +1h)
+                    ui.row().gap(6).show(|ui| {
+                        ui.column().grow(1).show(|ui| {
+                            if ui.button(lang.tr("- 1 h", "- 1 h")).clicked {
+                                let _ = librecalc_abi::set_time((h + 23) % 24, m, 0);
+                            }
+                        });
+                        ui.column().grow(1).show(|ui| {
+                            if ui.button(lang.tr("+ 1 h", "+ 1 h")).clicked {
+                                let _ = librecalc_abi::set_time((h + 1) % 24, m, 0);
+                            }
+                        });
+                    });
 
-                    if ui.button(lang.tr("- 1 heure", "- 1 hour")).clicked {
-                        let _ = librecalc_abi::set_time((h + 23) % 24, m, 0);
-                    }
+                    // Ligne 2 : Dizaines de minutes (-10 min / +10 min)
+                    ui.row().gap(6).show(|ui| {
+                        ui.column().grow(1).show(|ui| {
+                            if ui.button(lang.tr("- 10 min", "- 10 min")).clicked {
+                                let _ = librecalc_abi::set_time(h, (m + 50) % 60, 0);
+                            }
+                        });
+                        ui.column().grow(1).show(|ui| {
+                            if ui.button(lang.tr("+ 10 min", "+ 10 min")).clicked {
+                                let _ = librecalc_abi::set_time(h, (m + 10) % 60, 0);
+                            }
+                        });
+                    });
 
-                    if ui.button(lang.tr("+ 1 minute", "+ 1 minute")).clicked {
-                        let _ = librecalc_abi::set_time(h, (m + 1) % 60, 0);
-                    }
-
-                    if ui.button(lang.tr("+ 10 minutes", "+ 10 minutes")).clicked {
-                        let _ = librecalc_abi::set_time(h, (m + 10) % 60, 0);
-                    }
+                    // Ligne 3 : Minutes (-1 min / +1 min)
+                    ui.row().gap(6).show(|ui| {
+                        ui.column().grow(1).show(|ui| {
+                            if ui.button(lang.tr("- 1 min", "- 1 min")).clicked {
+                                let _ = librecalc_abi::set_time(h, (m + 59) % 60, 0);
+                            }
+                        });
+                        ui.column().grow(1).show(|ui| {
+                            if ui.button(lang.tr("+ 1 min", "+ 1 min")).clicked {
+                                let _ = librecalc_abi::set_time(h, (m + 1) % 60, 0);
+                            }
+                        });
+                    });
 
                     if ui.button(lang.tr("Retour", "Back")).clicked {
                         page = Page::Main;
