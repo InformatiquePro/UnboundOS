@@ -8,7 +8,6 @@ use alloc::string::ToString;
 use graphite_ui::{Align, Font, Icon};
 use librecalc_abi::{Key, setting};
 
-
 librecalc_abi::app!("Paramètres", main, 1);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,6 +15,7 @@ enum Page {
     Main,
     Precision,
     Exam,
+    UsbTransfer,
     About,
 }
 
@@ -77,11 +77,25 @@ fn main() -> u32 {
     let mut page = Page::Main;
     let mut precision_input = format!("{}", get_precision());
     let mut precision_error = false;
+    let mut usb_pending = false;
+    let mut usb_active = false;
+    let mut usb_last_bytes: Option<u32> = None;
 
     graphite_ui::run(|ui| {
         let lang = Lang::current();
 
-        if page != Page::Main && ui.take(Key::Back) {
+        // Exécute le mode DFU externe après que l'écran d'état ait été dessiné
+        if usb_active {
+            let transferred = librecalc_abi::usb_transfer().unwrap_or(0);
+            usb_last_bytes = Some(transferred);
+            usb_active = false;
+        }
+        if usb_pending {
+            usb_pending = false;
+            usb_active = true;
+        }
+
+        if page != Page::Main && !usb_active && !usb_pending && ui.take(Key::Back) {
             page = Page::Main;
             precision_error = false;
         }
@@ -94,6 +108,7 @@ fn main() -> u32 {
             Page::Main => lang.tr("Paramètres", "Settings"),
                      Page::Precision => lang.tr("Chiffres significatifs", "Significant figures"),
                      Page::Exam => lang.tr("Mode examen", "Exam mode"),
+                     Page::UsbTransfer => lang.tr("Transfert USB (DFU)", "USB Transfer (DFU)"),
                      Page::About => lang.tr("À propos", "About"),
         };
         ui.status_bar(title);
@@ -286,17 +301,30 @@ fn main() -> u32 {
                                                         page = Page::Exam;
                                                     }
 
-                                                    // 11. À propos
+                                                    // 11. Transfert USB (DFU Flash externe)
                                                     if ui
                                                         .list_row(
                                                             Icon::CircleDashed,
-                                                            lang.tr("À propos", "About"),
-                                                                  "LibreCalc",
+                                                            lang.tr("Transfert USB", "USB Transfer"),
+                                                                  "DFU",
                                                         )
                                                         .clicked
                                                         {
-                                                            page = Page::About;
+                                                            usb_last_bytes = None;
+                                                            page = Page::UsbTransfer;
                                                         }
+
+                                                        // 12. À propos
+                                                        if ui
+                                                            .list_row(
+                                                                Icon::CircleDashed,
+                                                                lang.tr("À propos", "About"),
+                                                                      "LibreCalc",
+                                                            )
+                                                            .clicked
+                                                            {
+                                                                page = Page::About;
+                                                            }
                 }
 
                 Page::Precision => {
@@ -383,6 +411,76 @@ fn main() -> u32 {
 
                     if ui.button(lang.tr("Retour", "Back")).clicked {
                         page = Page::Main;
+                    }
+                }
+
+                Page::UsbTransfer => {
+                    if usb_pending || usb_active {
+                        ui.row()
+                        .background(surface)
+                        .radius(10)
+                        .padding(10, 8)
+                        .gap(10)
+                        .align(Align::Center)
+                        .show(|ui| {
+                            ui.column()
+                            .width(12)
+                            .height(12)
+                            .radius(6)
+                            .background(accent)
+                            .show(|_| {});
+                            ui.text(lang.tr(
+                                "Mode USB DFU actif",
+                                "USB DFU mode active",
+                            ))
+                            .font(Font::BodyStrong)
+                            .grow(1);
+                        });
+
+                        ui.text("USB 0483:A291 — @ExternalFlash 0x90000000")
+                        .font(Font::Small)
+                        .color(accent);
+
+                        ui.text(lang.tr(
+                            "Prêt pour dfu-util (noyau, scripts, apps). Appuyez sur Retour ou Maison pour quitter.",
+                                        "Ready for dfu-util (kernel, scripts, apps). Press Back or Home to exit.",
+                        ))
+                        .font(Font::Small)
+                        .color(secondary);
+                    } else {
+                        ui.text(lang.tr(
+                            "Expose la mémoire Flash externe (0x90000000–0x90800000) via dfu-util pour mettre à jour le noyau ou transférer des fichiers.",
+                                        "Exposes external Flash (0x90000000–0x90800000) over dfu-util to update the kernel or transfer files.",
+                        ))
+                        .font(Font::Small)
+                        .color(secondary);
+
+                        ui.text(lang.tr(
+                            "Sécurité : la Flash interne STM32H7 (0x08000000) est strictement bloquée.",
+                                        "Security: internal STM32H7 Flash (0x08000000) is strictly blocked.",
+                        ))
+                        .font(Font::Small)
+                        .color(accent);
+
+                        if let Some(bytes) = usb_last_bytes {
+                            let msg = if lang == Lang::Fr {
+                                format!("Dernier transfert : {bytes} octets écrits")
+                            } else {
+                                format!("Last transfer: {bytes} bytes written")
+                            };
+                            ui.text(&msg).font(Font::BodyStrong).color(accent);
+                        }
+
+                        if ui
+                            .button(lang.tr("Activer le transfert USB", "Start USB transfer"))
+                            .clicked
+                            {
+                                usb_pending = true;
+                            }
+
+                            if ui.button(lang.tr("Retour", "Back")).clicked {
+                                page = Page::Main;
+                            }
                     }
                 }
 

@@ -721,6 +721,9 @@ dependencies = [
  "embedded-graphics",
  "librecalc-abi",
  "n0120-hardware",
+ "synopsys-usb-otg",
+ "usb-device",
+ "usbd-dfu",
 ]
 
 [[package]]
