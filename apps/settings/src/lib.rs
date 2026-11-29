@@ -18,6 +18,7 @@ enum Page {
     Exam,
     UsbTransfer,
     About,
+    Contributors,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,29 @@ fn parse_precision_safe(input: &str) -> Option<u32> {
     }
 }
 
+struct Contributor {
+    github: &'static str,
+    role_fr: &'static str,
+    role_en: &'static str,
+    avatar: &'static [u8],
+}
+
+const CONTRIBUTORS: &[Contributor] = &[
+    Contributor {
+        github: "@andr3i1010",
+        role_fr: "Dev",
+        role_en: "Dev",
+        avatar: include_bytes!("img/andr3i1010.rgb565"),
+    },
+    Contributor {
+        github: "@InformatiquePro",
+        role_fr: "Dev",
+        role_en: "Dev",
+        avatar: include_bytes!("img/ipro.rgb565"),
+    },
+
+];
+
 fn main() -> u32 {
     let mut page = Page::Main;
     let mut precision_input = format!("{}", get_precision());
@@ -102,7 +126,11 @@ fn main() -> u32 {
         }
 
         if page != Page::Main && !usb_active && !usb_pending && ui.take(Key::Back) {
-            page = Page::Main;
+            page = if page == Page::Contributors {
+                Page::About
+            } else {
+                Page::Main
+            };
             precision_error = false;
         }
 
@@ -117,6 +145,7 @@ fn main() -> u32 {
                      Page::Exam => lang.tr("Mode examen", "Exam mode"),
                      Page::UsbTransfer => lang.tr("Transfert USB (DFU)", "USB Transfer (DFU)"),
                      Page::About => lang.tr("À propos", "About"),
+                     Page::Contributors => lang.tr("Contributeurs", "Contributors"),
         };
         ui.status_bar(title);
 
@@ -583,45 +612,99 @@ fn main() -> u32 {
                 }
 
                 Page::About => {
-                    let mut os_buf = [0u8; 32];
-                    let mut abi_buf = [0u8; 32];
-                    let os_ver = librecalc_abi::os_version(&mut os_buf).unwrap_or("0.1.0");
-                    let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.0.0");
+                    // Description de LibreCalc
+                    ui.column()
+                    .background(surface)
+                    .radius(10)
+                    .padding(12, 10)
+                    .gap(4)
+                    .show(|ui| {
+                        ui.text("LibreCalc OS").font(Font::BodyStrong).color(accent);
+                        ui.text(lang.tr(
+                            "LibreCalc est un projet expérimental et indépendant de système d'exploitation pour la calculatrice NumWorks N0120.",
+                            "LibreCalc is an experimental, independent operating system project for the NumWorks N0120 calculator.",
+                        ))
+                        .font(Font::Small)
+                        .color(secondary);
+                    });
 
-                    let bat_raw = librecalc_abi::battery().unwrap_or(0);
-                    let bat_pct = bat_raw & 0xFF;
-                    let charging = (bat_raw >> 8) != 0;
-                    let bat_str = if charging {
-                        format!("{bat_pct}% ⚡")
-                    } else {
-                        format!("{bat_pct}%")
-                    };
+                    // Bouton Contributors
+                    if ui
+                        .list_row(
+                            Icon::CircleDashed,
+                            lang.tr("Contributeurs", "Contributors"),
+                                  &format!("{}", CONTRIBUTORS.len()),
+                        )
+                        .clicked
+                        {
+                            page = Page::Contributors;
+                        }
 
-                    let uptime_s = librecalc_abi::uptime().unwrap_or(0) / 1_000_000;
-                    let uptime_str = format!("{}m {}s", uptime_s / 60, uptime_s % 60);
+                        let mut os_buf = [0u8; 32];
+                        let mut abi_buf = [0u8; 32];
+                        let os_ver = librecalc_abi::os_version(&mut os_buf).unwrap_or("0.1.0");
+                        let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.0.0");
 
-                    let rows = [
-                        ("LibreCalc OS", os_ver),
+                        let bat_raw = librecalc_abi::battery().unwrap_or(0);
+                        let bat_pct = bat_raw & 0xFF;
+                        let charging = (bat_raw >> 8) != 0;
+                        let bat_str = if charging {
+                            format!("{bat_pct}% +")
+                        } else {
+                            format!("{bat_pct}%")
+                        };
+
+                        let uptime_s = librecalc_abi::uptime().unwrap_or(0) / 1_000_000;
+                        let uptime_str = format!("{}m {}s", uptime_s / 60, uptime_s % 60);
+
+                        let rows = [
+                            ("LibreCalc OS", os_ver),
                                                                 ("ABI", abi_ver),
                                                                 (lang.tr("Modèle", "Hardware"), "NumWorks N0120"),
                                                                 (lang.tr("Batterie", "Battery"), &bat_str),
                                                                 (lang.tr("Activité", "Uptime"), &uptime_str),
-                    ];
+                        ];
 
-                    for (k, v) in rows {
+                        for (k, v) in rows {
+                            ui.row()
+                            .background(surface)
+                            .radius(8)
+                            .padding(10, 6)
+                            .align(Align::Center)
+                            .show(|ui| {
+                                ui.text(k).font(Font::BodyStrong).grow(1);
+                                ui.text(v).font(Font::Body).color(accent);
+                            });
+                        }
+
+                        if ui.button(lang.tr("Retour", "Back")).clicked {
+                            page = Page::Main;
+                        }
+                }
+
+                Page::Contributors => {
+                    for contrib in CONTRIBUTORS {
                         ui.row()
                         .background(surface)
-                        .radius(8)
-                        .padding(10, 6)
+                        .radius(10)
+                        .padding(10, 8)
+                        .gap(10)
                         .align(Align::Center)
                         .show(|ui| {
-                            ui.text(k).font(Font::BodyStrong).grow(1);
-                            ui.text(v).font(Font::Body).color(accent);
+                            ui.image(contrib.avatar, 32, 32).radius(16);
+                            ui.column().grow(1).gap(2).show(|ui| {
+                                ui.text(contrib.github)
+                                .font(Font::BodyStrong)
+                                .color(accent);
+                                ui.text(lang.tr(contrib.role_fr, contrib.role_en))
+                                .font(Font::Small)
+                                .color(secondary);
+                            });
                         });
                     }
 
                     if ui.button(lang.tr("Retour", "Back")).clicked {
-                        page = Page::Main;
+                        page = Page::About;
                     }
                 }
             }

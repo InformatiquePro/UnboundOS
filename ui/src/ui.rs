@@ -70,6 +70,7 @@ enum Kind {
     Grid(i16),
     Text(String, Font),
     Icon(Icon, i16),
+    Image(&'static [u8], i16, i16),
     Spinner,
 }
 
@@ -452,6 +453,10 @@ impl Ui {
         self.push(Kind::Icon(icon, 20))
     }
 
+    pub fn image(&mut self, data: &'static [u8], width: i16, height: i16) -> Node<'_> {
+        self.push(Kind::Image(data, width, height))
+    }
+
     pub fn spacer(&mut self) {
         self.column().grow(1);
     }
@@ -602,6 +607,7 @@ impl Node<'_> {
         if let Kind::Icon(_, current) = &mut self.element().kind {
             *current = size;
         }
+
         self
     }
 
@@ -670,6 +676,11 @@ impl Ui {
             Kind::Icon(_, size) => Rect {
                 width: size,
                 height: size,
+                ..Rect::default()
+            },
+            Kind::Image(_, width, height) => Rect {
+                width,
+                height,
                 ..Rect::default()
             },
             Kind::Spinner => Rect {
@@ -753,6 +764,15 @@ impl Ui {
                 },
                 color,
                 Shape::Icon(icon),
+            ),
+            Kind::Image(data, width, height) => draw(
+                Rect {
+                    width,
+                    height,
+                    ..rect
+                },
+                color,
+                Shape::Image(data, radius),
             ),
             Kind::Spinner => {
                 let phase = (self.now / 100_000) as i16;

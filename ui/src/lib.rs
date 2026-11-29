@@ -161,6 +161,7 @@ pub enum Shape {
     },
     Text(String, Font),
     Icon(Icon),
+    Image(&'static [u8], u16), // (données RGB565 little-endian, rayon des coins)
 }
 
 library! {
@@ -202,6 +203,22 @@ library! {
                 Shape::Icon(icon) => {
                     let font = &ICONS[match rect.width { 16 => 0, 20 => 1, _ => 2 }];
                     canvas.glyph(font, &font.glyphs[icon as usize], rect.x.into(), rect.y.into(), color);
+                }
+                Shape::Image(data, radius) => {
+                    let w = usize::from(rect.width.max(0) as u16);
+                    for y in rect.y.max(top)..(rect.y + rect.height).min(bottom) {
+                        let row = usize::from((y - rect.y) as u16);
+                        for x in rect.x..rect.x + rect.width {
+                            let col = usize::from((x - rect.x) as u16);
+                            let idx = (row * w + col) * 2;
+                            if idx + 1 < data.len() {
+                                let pixel = u16::from_le_bytes([data[idx], data[idx + 1]]);
+                                let (px, py) = (i32::from(x), i32::from(y));
+                                let cover = coverage(rect, radius, px, py);
+                                canvas.blend(px, py, pixel, 255 * cover / 16);
+                            }
+                        }
+                    }
                 }
             }
         }
