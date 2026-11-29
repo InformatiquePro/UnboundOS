@@ -2,6 +2,7 @@
 members = [
     "apps/calculation",
     "apps/led",
+    "apps/elements",
     "apps/hello",
     "apps/settings",
     "apps/home",
