@@ -10,6 +10,15 @@ use crate::{memory, process, settings};
 
 static mut EXAM_LED: Option<Led> = None;
 static mut LAST_LED_STATE: Option<bool> = None;
+static mut USER_LED_COLOR: u16 = 0;
+
+const fn unpack_rgb565(raw: u16) -> Rgb565 {
+    Rgb565::new(
+        ((raw >> 11) & 0x1F) as u8,
+                ((raw >> 5) & 0x3F) as u8,
+                (raw & 0x1F) as u8,
+    )
+}
 
 pub fn init_led() {
     let mut led = Led::new();
@@ -17,20 +26,45 @@ pub fn init_led() {
     unsafe {
         EXAM_LED = Some(led);
         LAST_LED_STATE = Some(false);
+        USER_LED_COLOR = 0;
+    }
+}
+
+pub fn set_user_led(rgb565: u16) {
+    unsafe {
+        USER_LED_COLOR = rgb565;
+    }
+    if settings::get(setting::EXAM_MODE) == 1 {
+        return;
+    }
+    unsafe {
+        LAST_LED_STATE = None;
+        if let Some(led) = (&raw mut EXAM_LED).as_mut().and_then(|opt| opt.as_mut()) {
+            led.set_color(unpack_rgb565(rgb565));
+        }
     }
 }
 
 pub fn update_exam_led() {
     let exam_active = settings::get(setting::EXAM_MODE) == 1;
-    let should_light = if exam_active {
-        let now_us = micros();
-        ((now_us / 500_000) % 2) == 0
-    } else {
-        false
-    };
+    if !exam_active {
+        unsafe {
+            if core::ptr::addr_of!(LAST_LED_STATE).read().is_some() {
+                LAST_LED_STATE = None;
+                let user_color = core::ptr::addr_of!(USER_LED_COLOR).read();
+                if let Some(led) = (&raw mut EXAM_LED).as_mut().and_then(|opt| opt.as_mut()) {
+                    led.set_color(unpack_rgb565(user_color));
+                }
+            }
+        }
+        return;
+    }
+
+    let now_us = micros();
+    let should_light = ((now_us / 500_000) % 2) == 0;
 
     unsafe {
-        if LAST_LED_STATE == Some(should_light) {
+        if core::ptr::addr_of!(LAST_LED_STATE).read() == Some(should_light) {
             return;
         }
         LAST_LED_STATE = Some(should_light);

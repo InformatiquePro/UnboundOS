@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/calculation",
+    "apps/led",
     "apps/hello",
     "apps/settings",
     "apps/home",

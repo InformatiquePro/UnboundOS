@@ -97,6 +97,10 @@ macro_rules! syscall_definitions {
                 let percent = n0120_hardware::battery_percentage().map_err(|_| Error::EIO)?;
                 Ok(u32::from(percent) | u32::from(n0120_hardware::battery_is_charging()) << 8)
             }
+            0x61 => fn set_led(rgb565: u32) -> () {
+                crate::svc::set_user_led(rgb565 as u16);
+                Ok(())
+            }
         }
     };
 }
