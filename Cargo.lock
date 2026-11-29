@@ -697,6 +697,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "librecalc-clock"
+version = "0.1.0"
+dependencies = [
+ "graphite-ui",
+ "librecalc-abi",
+]
+
+[[package]]
 name = "librecalc-elements"
 version = "0.1.0"
 dependencies = [
