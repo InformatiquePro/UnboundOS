@@ -1,19 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #![no_std]
 
-extern crate alloc;
-
 mod data;
 
-use alloc::format;
-use data::{ELEMENTS, Element, Family};
+use core::fmt::{self, Write};
+use data::{ELEMENTS, Element, Family, unpack};
 use graphite_ui::{Align, Icon, Ui, color::*};
 use librecalc_abi::Key;
 
 librecalc_abi::app!("Elements", main, graphite_ui::app_icon(Icon::CircleDashed, SKY_500));
 
+struct StackBuf<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> StackBuf<N> {
+    const fn new() -> Self {
+        Self { buf: [0; N], len: 0 }
+    }
+
+    fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl<const N: usize> Write for StackBuf<N> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let bytes = s.as_bytes();
+        let avail = N.saturating_sub(self.len);
+        let n = bytes.len().min(avail);
+        self.buf[self.len..self.len + n].copy_from_slice(&bytes[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
 struct State {
-    selected: usize, // index dans ELEMENTS (0..118)
+    selected: usize,
     details: bool,
 }
 
@@ -33,9 +57,7 @@ fn family_color(family: Family) -> u16 {
 }
 
 fn find_by_pos(row: u8, col: u8) -> Option<usize> {
-    ELEMENTS
-    .iter()
-    .position(|el| el.row == row && el.col == col)
+    ELEMENTS.iter().position(|el| el.row == row && el.col == col)
 }
 
 fn move_selection(selected: usize, d_row: i8, d_col: i8) -> usize {
@@ -58,7 +80,6 @@ fn move_selection(selected: usize, d_row: i8, d_col: i8) -> usize {
             if let Some(idx) = find_by_pos(r as u8, c as u8) {
                 return idx;
             }
-            // Si la colonne exacte est vide sur cette ligne, cherche la case la plus proche
             for offset in 1..18 {
                 if c - offset >= 0 {
                     if let Some(idx) = find_by_pos(r as u8, (c - offset) as u8) {
@@ -124,11 +145,16 @@ fn render(ui: &mut Ui, state: &mut State) {
 
 fn render_table(ui: &mut Ui, state: &mut State) {
     let el = &ELEMENTS[state.selected];
-    let header = format!(
+    let mut header = StackBuf::<64>::new();
+    let _ = write!(
+        header,
         "Z={} {} ({}) - {} g/mol",
-                         el.z, el.name, el.symbol, el.molar_mass
+                   el.z,
+                   unpack(&el.name),
+                   unpack(&el.symbol),
+                   unpack(&el.molar_mass)
     );
-    ui.status_bar(&header);
+    ui.status_bar(header.as_str());
 
     ui.column().grow(1).padding(4, 2).gap(2).show(|ui| {
         ui.grid(18).gap(1).show(|ui| {
@@ -137,11 +163,7 @@ fn render_table(ui: &mut Ui, state: &mut State) {
                     if let Some(idx) = find_by_pos(r, c) {
                         let item = &ELEMENTS[idx];
                         let is_sel = idx == state.selected;
-                        let bg = if is_sel {
-                            WHITE
-                        } else {
-                            family_color(item.family)
-                        };
+                        let bg = if is_sel { WHITE } else { family_color(item.family) };
                         let fg = if is_sel { BLACK } else { WHITE };
                         ui.column()
                         .width(16)
@@ -150,14 +172,10 @@ fn render_table(ui: &mut Ui, state: &mut State) {
                         .radius(2)
                         .align(Align::Center)
                         .show(|ui| {
-                            ui.text(item.symbol).color(fg).size(10);
+                            ui.text(unpack(&item.symbol)).color(fg).size(10);
                         });
                     } else {
-                        let placeholder = if (r == 5 || r == 6) && c == 2 {
-                            "*"
-                        } else {
-                            ""
-                        };
+                        let placeholder = if (r == 5 || r == 6) && c == 2 { "*" } else { "" };
                         ui.column()
                         .width(16)
                         .height(18)
@@ -175,9 +193,7 @@ fn render_table(ui: &mut Ui, state: &mut State) {
         ui.row().padding(2, 1).gap(6).align(Align::Center).show(|ui| {
             ui.text(el.family.label()).color(SKY_400).size(11);
             ui.spacer();
-            ui.text("OK: Fiche  Fleches: Naviguer")
-            .color(NEUTRAL_400)
-            .size(10);
+            ui.text("OK: Fiche  Fleches: Naviguer").color(NEUTRAL_400).size(10);
         });
     });
 }
@@ -196,23 +212,48 @@ fn info_row(ui: &mut Ui, label: &str, value: &str) {
 }
 
 fn render_details(ui: &mut Ui, el: &Element) {
-    let title = format!("{} ({}) - Z={}", el.name, el.symbol, el.z);
-    ui.status_bar(&title);
+    let mut title = StackBuf::<64>::new();
+    let _ = write!(
+        title,
+        "{} ({}) - Z={}",
+                   unpack(&el.name),
+                   unpack(&el.symbol),
+                   el.z
+    );
+    ui.status_bar(title.as_str());
+
+    let mut buf = StackBuf::<48>::new();
 
     ui.column().scroll().grow(1).padding(8, 4).gap(4).show(|ui| {
-        info_row(ui, "Z (Numero atomique)", &format!("{}", el.z));
-        info_row(ui, "A (Nombre de masse)", &format!("{}", el.a));
-        info_row(ui, "M (Masse molaire)", &format!("{} g.mol⁻¹", el.molar_mass));
-        info_row(ui, "CE (Config. electronique)", el.config);
-        info_row(ui, "χ (Electronegativite)", el.electronegativity);
+        buf.len = 0;
+        let _ = write!(buf, "{}", el.z);
+        info_row(ui, "Z (Numero atomique)", buf.as_str());
+
+        buf.len = 0;
+        let _ = write!(buf, "{}", el.a);
+        info_row(ui, "A (Nombre de masse)", buf.as_str());
+
+        buf.len = 0;
+        let _ = write!(buf, "{} g.mol⁻¹", unpack(&el.molar_mass));
+        info_row(ui, "M (Masse molaire)", buf.as_str());
+
+        info_row(ui, "CE (Config. electronique)", unpack(&el.config));
+        info_row(ui, "χ (Electronegativite)", unpack(&el.electronegativity));
         info_row(ui, "Groupe", el.family.label());
-        info_row(ui, "r (Rayon atomique)", el.radius);
-        info_row(ui, "Etat", el.state);
-        info_row(ui, "Tfus (Fusion)", el.t_fus);
-        info_row(ui, "Tebu (Ebullition)", el.t_ebu);
-        info_row(ui, "ρ (Masse volumique)", &format!("{} g.cm⁻³", el.density));
-        info_row(ui, "Eea (Affinite elect.)", &format!("{} J.mol⁻¹", el.e_ea));
-        info_row(ui, "Ei (Ionisation)", el.e_i);
+        info_row(ui, "r (Rayon atomique)", unpack(&el.radius));
+        info_row(ui, "Etat", unpack(&el.state));
+        info_row(ui, "Tfus (Fusion)", unpack(&el.t_fus));
+        info_row(ui, "Tebu (Ebullition)", unpack(&el.t_ebu));
+
+        buf.len = 0;
+        let _ = write!(buf, "{} g.cm⁻³", unpack(&el.density));
+        info_row(ui, "ρ (Masse volumique)", buf.as_str());
+
+        buf.len = 0;
+        let _ = write!(buf, "{} J.mol⁻¹", unpack(&el.e_ea));
+        info_row(ui, "Eea (Affinite elect.)", buf.as_str());
+
+        info_row(ui, "Ei (Ionisation)", unpack(&el.e_i));
 
         ui.divider();
         ui.column().padding(4, 4).show(|ui| {
