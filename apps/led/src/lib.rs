@@ -5,7 +5,8 @@ extern crate alloc;
 
 use alloc::format;
 use graphite_ui::{Align, Font, Icon, color::ROSE_500};
-use librecalc_abi::setting;
+use librecalc_abi::{Key, setting};
+
 
 librecalc_abi::app!(
     "LED RGB",
@@ -76,6 +77,10 @@ fn main() -> u32 {
     let mut keep_on_exit = true;
 
     graphite_ui::run(|ui| {
+        if ui.take(Key::Home) {
+            ui.exit(0);
+            return;
+        }
         let fr = librecalc_abi::setting(setting::LANGUAGE) == Ok(0);
         let exam_active = librecalc_abi::setting(setting::EXAM_MODE) == Ok(1);
 

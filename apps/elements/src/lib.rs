@@ -107,6 +107,11 @@ fn main() -> u32 {
 }
 
 fn render(ui: &mut Ui, state: &mut State) {
+    if ui.pressed(Key::Home) {
+        ui.exit(0);
+        return;
+    }
+
     if state.details {
         if ui.pressed(Key::Back) {
             state.details = false;
