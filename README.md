@@ -41,27 +41,6 @@ Build only the bootloader with `make bootloader`, or builtin apps + the kernel w
 Use `build/librecalc-bootloader.dfu` to update the bootloader and call table together
 while keeping the external firmware.
 
-Older bootloaders reject the call-table erase at `0x0807FC00`. To update one:
-
-1. In DFU mode, install the new body:
-   ```sh
-   dfu-util -d 0483:a291 -a 0 -s 0x08000000 -D build/librecalc-bootloader.bin
-   ```
-2. Press BACK and select DFU again so the new erase handler runs.
-3. Install the complete bootloader image:
-   ```sh
-   dfu-util -d 0483:a291 -a 0 -D build/librecalc-bootloader.dfu
-   ```
-4. After both elements finish downloading, press BACK to reboot.
-
-Fast Rust checks use Cargo directly:
-
-```sh
-cargo fmt --all --check
-cargo check --workspace
-cargo clippy --workspace -- -D warnings
-```
-
 ## License
 
 LibreCalc is licensed under the GNU General Public License version 3 only.
