@@ -65,7 +65,6 @@ fn main() -> ! {
         .modify(|_, w| w.gpioaen().enabled().gpiocen().enabled());
     let _ = rcc.ahb4enr().read().bits();
 
-    // The keyboard only needs its GPIOs, so 6 can be checked before any other initialization.
     initialize_keyboard();
     if Key::Six.is_pressed(read_keyboard()) {
         dfu::recovery();

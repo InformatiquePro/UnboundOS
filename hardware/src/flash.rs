@@ -79,23 +79,38 @@ pub fn program_internal_flash(address: u32, data: &[u8]) -> Result<(), ()> {
 /// Stored inverted, so a blank page reads as `None`.
 pub fn pcb_revision() -> Option<u32> {
     let word = unsafe { read_volatile(METADATA_START as *const u32) };
-    (word != u32::MAX).then_some(!word)
+    (word != 0 && word != u32::MAX).then_some(!word)
 }
 
-// Stock records this on first boot. Epsilon reads a blank page as a legacy board and hangs on ADC3.
-// Only 425 is ever written: the word is permanent and the straps are not trusted enough for 415.
+pub(crate) fn detect_pcb_revision() -> Option<u32> {
+    if let Some(revision) = pcb_revision() {
+        return Some(revision);
+    }
+    let rcc = unsafe { &*stm32h7::stm32h725::RCC::ptr() };
+    let syscfg = unsafe { &*stm32h7::stm32h725::SYSCFG::ptr() };
+    rcc.apb4enr().modify(|_, w| w.syscfgen().enabled());
+    let _ = rcc.apb4enr().read().bits();
+    // Reconnect PC3_C while probing, then restore the ADC routing.
+    let switch_open = syscfg.pmcr().read().pc3so().bit();
+    syscfg.pmcr().modify(|_, w| w.pc3so().clear_bit());
+    let straps = (sample_with_pull_down(3), sample_with_pull_down(11));
+    syscfg.pmcr().modify(|_, w| w.pc3so().bit(switch_open));
+    match straps {
+        (true, false) => Some(415),
+        (false, true) => Some(425),
+        _ => None,
+    }
+}
+
 pub fn restore_pcb_revision() -> Result<(), &'static str> {
     if pcb_revision().is_some() {
         return Ok(());
     }
-    if sample_with_pull_down(3) || !sample_with_pull_down(11) {
-        return Err("blank PCB revision, straps not 425");
-    }
-    program_words(METADATA_START, &(!425u32).to_le_bytes())
+    let revision = detect_pcb_revision().ok_or("blank PCB revision, unrecognized straps")?;
+    program_words(METADATA_START, &(!revision).to_le_bytes())
         .map_err(|_| "could not write PCB revision")
 }
 
-// PC11 is also a keypad column, so its configuration has to survive for the menu.
 fn sample_with_pull_down(pin: u32) -> bool {
     let read = |offset| unsafe { read_volatile((GPIOC + offset) as *const u32) };
     let mode = read(0x00) >> (pin * 2) & 3;

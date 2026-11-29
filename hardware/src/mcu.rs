@@ -12,7 +12,7 @@ use crate::{
     backlight::Backlight,
     display::Display,
     flash::TRAMPOLINE,
-    keyboard::{KEYBOARD_COLUMNS, KEYBOARD_ROWS, read_keyboard},
+    keyboard::{KEYBOARD_ROWS, keyboard_columns, read_keyboard},
 };
 
 // The chip's RAM blocks.
@@ -270,7 +270,7 @@ pub fn initialize_system(mhz: u32) {
     set_field(GPIOD, 0x08, BACKLIGHT_PIN * 2, 2, 1); // Medium speed.
 }
 
-fn wait_ready(name: &str, mut ready: impl FnMut() -> bool) {
+pub(crate) fn wait_ready(name: &str, mut ready: impl FnMut() -> bool) {
     if !(0..5_000_000).any(|_| ready()) {
         panic!("timeout waiting for {name}");
     }
@@ -351,7 +351,8 @@ pub extern "C" fn suspend() {
 
 pub fn power_off() -> ! {
     // Put the keypad lines in analog mode and remove pulls to avoid standby current.
-    for (port, pins) in [(GPIOA, &KEYBOARD_ROWS[..]), (GPIOC, &KEYBOARD_COLUMNS[..])] {
+    let columns = keyboard_columns();
+    for (port, pins) in [(GPIOA, &KEYBOARD_ROWS[..]), (GPIOC, &columns[..])] {
         for pin in pins.iter().map(|&pin| u32::from(pin)) {
             set_field(port, 0x00, pin * 2, 2, 3);
             set_field(port, 0x0C, pin * 2, 2, 0);
@@ -383,9 +384,7 @@ pub fn power_off() -> ! {
 
 /// Sleeps with RAM kept until OnOff is pressed again; the screen keeps its picture.
 pub fn standby() {
-    let key = Key::OnOff as usize;
-    let row = u32::from(KEYBOARD_ROWS[key / KEYBOARD_COLUMNS.len()]);
-    let column = u32::from(KEYBOARD_COLUMNS[key % KEYBOARD_COLUMNS.len()]);
+    let row = u32::from(KEYBOARD_ROWS[Key::OnOff as usize / 6]);
     // Let go of OnOff (and let it stop bouncing) before sleeping and after waking.
     let released = || {
         while Key::OnOff.is_pressed(read_keyboard()) {}
@@ -397,23 +396,25 @@ pub fn standby() {
     // shortcut: the backlight comes back at full brightness; keep its level once it is a setting.
     unsafe { write_volatile((GPIOD + 0x18) as *mut u32, 1 << (BACKLIGHT_PIN + 16)) };
 
-    // OnOff joins its row to its column: with the row low, pressing it pulls the column low.
+    // OnOff's column has a strong pull-up on both revisions; use the PA0 row's rising edge.
     let rcc = unsafe { &*stm32h725::RCC::ptr() };
     rcc.apb4enr().modify(|_, w| w.syscfgen().enabled());
     let exti = stm32h725::EXTI::ptr() as usize;
     let syscfg = stm32h725::SYSCFG::ptr() as usize;
-    unsafe { write_volatile((GPIOA + 0x18) as *mut u32, 1 << (row + 16)) };
-    // EXTICR: the column's line listens to port C.
-    set_field(syscfg, 0x08 + column as usize / 4 * 4, column % 4 * 4, 4, 2);
-    set_field(exti, 0x04, column, 1, 1); // FTSR1: falling edge
-    set_field(exti, 0x84, column, 1, 1); // CPUEMR1: as a wake-up event
+    set_field(GPIOA, 0x00, row * 2, 2, 0);
+    set_field(GPIOA, 0x0C, row * 2, 2, 2);
+    set_field(syscfg, 0x08 + row as usize / 4 * 4, row % 4 * 4, 4, 0);
+    unsafe { write_volatile((exti + 0x88) as *mut u32, 1 << row) };
+    set_field(exti, 0x00, row, 1, 1); // RTSR1: rising edge
+    set_field(exti, 0x84, row, 1, 1); // CPUEMR1: wake-up event
     unsafe { cortex_m::Peripherals::steal().SCB }.set_sleepdeep();
     // Through the trampoline: suspend turns off the external flash this code runs from.
     unsafe { ((*TRAMPOLINE).suspend)() };
     unsafe { cortex_m::Peripherals::steal().SCB }.clear_sleepdeep();
-    set_field(exti, 0x84, column, 1, 0);
-    set_field(exti, 0x04, column, 1, 0);
-    unsafe { write_volatile((GPIOA + 0x18) as *mut u32, 1 << row) };
+    set_field(exti, 0x84, row, 1, 0);
+    set_field(exti, 0x00, row, 1, 0);
+    set_field(GPIOA, 0x0C, row * 2, 2, 0);
+    set_field(GPIOA, 0x00, row * 2, 2, 1);
 
     Display::write_command(0x11); // Sleep out
     delay_us(120_000);

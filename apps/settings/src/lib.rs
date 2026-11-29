@@ -325,6 +325,13 @@ fn main() -> u32 {
                                                             {
                                                                 page = Page::About;
                                                             }
+
+                                                            if ui
+                                                                .button(lang.tr("Éteindre", "Shut down"))
+                                                                .clicked
+                                                            {
+                                                                let _ = librecalc_abi::power_off();
+                                                            }
                 }
 
                 Page::Precision => {
