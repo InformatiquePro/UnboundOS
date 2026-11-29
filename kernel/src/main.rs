@@ -20,6 +20,7 @@ mod process;
 mod settings;
 mod svc;
 mod usb_transfer;
+pub mod rtc;
 
 #[used]
 #[unsafe(link_section = ".image_header.version")]
@@ -67,6 +68,7 @@ fn main() -> ! {
     initialize_timer();
     svc::init_led();
     let _ = initialize_battery();
+    rtc::init();
     process::init();
 
     writeln!(console, "Starting home...").unwrap();

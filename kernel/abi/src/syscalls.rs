@@ -106,6 +106,13 @@ macro_rules! syscall_definitions {
             0x62 => fn usb_transfer() -> u32 {
                 Ok(crate::usb_transfer::run_usb_transfer())
             }
+            0x63 => fn get_time() -> u32 {
+                Ok(crate::rtc::get_time())
+            }
+            0x64 => fn set_time(hours: u32, minutes: u32, seconds: u32) -> () {
+                crate::rtc::set_time(hours, minutes, seconds);
+                Ok(())
+            }
         }
     };
 }

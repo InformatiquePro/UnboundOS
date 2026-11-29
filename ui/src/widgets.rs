@@ -22,34 +22,40 @@ impl Response {
 
 impl Ui {
     pub fn status_bar(&mut self, title: &str) {
+        let raw_time = librecalc_abi::get_time().unwrap_or(0);
+        let hours = (raw_time >> 16) & 0xFF;
+        let minutes = (raw_time >> 8) & 0xFF;
+        let clock = alloc::format!("{:02}:{:02}", hours, minutes);
         let battery = alloc::format!("{}%", librecalc_abi::battery().unwrap_or(0) & 0xFF);
         let Theme {
             secondary, accent, ..
         } = self.theme;
         self.row()
-            .height(22)
-            .padding(12, 3)
-            .gap(4)
-            .align(Align::Center)
-            .show(|ui| {
-                ui.text(title).font(Font::SmallStrong).color(secondary);
-                ui.spacer();
-                let lock = Key::AlphaLock.is_pressed(ui.held);
-                let modifier = match (Key::ShiftOn.is_pressed(ui.held), lock || Key::AlphaOn.is_pressed(ui.held)) {
-                    (false, false) => "",
-                    (true, false) => "shift",
-                    (false, true) => "alpha",
-                    (true, true) => "ALPHA",
-                };
-                if !modifier.is_empty() {
-                    ui.text(modifier).font(Font::SmallStrong).color(accent);
-                }
-                if lock {
-                    ui.icon(Icon::Lock).size(16).color(accent);
-                }
-                ui.text(&battery).font(Font::SmallStrong).color(secondary);
-                ui.icon(Icon::BatteryFull).size(16).color(secondary);
-            });
+        .height(22)
+        .padding(12, 3)
+        .gap(4)
+        .align(Align::Center)
+        .show(|ui| {
+            ui.text(title).font(Font::SmallStrong).color(secondary);
+            ui.spacer();
+            let lock = Key::AlphaLock.is_pressed(ui.held);
+            let modifier = match (Key::ShiftOn.is_pressed(ui.held), lock || Key::AlphaOn.is_pressed(ui.held)) {
+                (false, false) => "",
+              (true, false) => "shift",
+              (false, true) => "alpha",
+              (true, true) => "ALPHA",
+            };
+            if !modifier.is_empty() {
+                ui.text(modifier).font(Font::SmallStrong).color(accent);
+            }
+            if lock {
+                ui.icon(Icon::Lock).size(16).color(accent);
+            }
+            ui.text(&clock).font(Font::SmallStrong).color(secondary);
+            ui.text("•").font(Font::SmallStrong).color(secondary);
+            ui.text(&battery).font(Font::SmallStrong).color(secondary);
+            ui.icon(Icon::BatteryFull).size(16).color(secondary);
+        });
     }
 
     pub fn hints(&mut self, hints: &[(&str, &str)]) {

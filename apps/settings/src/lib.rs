@@ -14,6 +14,7 @@ librecalc_abi::app!("Paramètres", main, 1);
 enum Page {
     Main,
     Precision,
+    Time,
     Exam,
     UsbTransfer,
     About,
@@ -112,6 +113,7 @@ fn main() -> u32 {
         let title = match page {
             Page::Main => lang.tr("Paramètres", "Settings"),
                      Page::Precision => lang.tr("Chiffres significatifs", "Significant figures"),
+                     Page::Time => lang.tr("Régler l'heure", "Set time"),
                      Page::Exam => lang.tr("Mode examen", "Exam mode"),
                      Page::UsbTransfer => lang.tr("Transfert USB (DFU)", "USB Transfer (DFU)"),
                      Page::About => lang.tr("À propos", "About"),
@@ -289,6 +291,22 @@ fn main() -> u32 {
                                                     let _ = librecalc_abi::set_setting(setting::LANGUAGE, next);
                                                 }
 
+                                                // Heure (RTC)
+                                                let raw_time = librecalc_abi::get_time().unwrap_or(0);
+                                                let cur_h = (raw_time >> 16) & 0xFF;
+                                                let cur_m = (raw_time >> 8) & 0xFF;
+                                                let time_str = format!("{:02}:{:02}", cur_h, cur_m);
+                                                if ui
+                                                    .list_row(
+                                                        Icon::CircleDashed,
+                                                        lang.tr("Heure", "Time"),
+                                                              &time_str,
+                                                    )
+                                                    .clicked
+                                                    {
+                                                        page = Page::Time;
+                                                    }
+
                                                 // 10. Mode examen
                                                 let exam_status = if exam_active {
                                                     lang.tr("Activé", "Active")
@@ -376,6 +394,47 @@ fn main() -> u32 {
 
                     if ui.button(lang.tr("Annuler", "Cancel")).clicked {
                         precision_error = false;
+                        page = Page::Main;
+                    }
+                }
+
+
+                Page::Time => {
+                    let raw_time = librecalc_abi::get_time().unwrap_or(0);
+                    let h = (raw_time >> 16) & 0xFF;
+                    let m = (raw_time >> 8) & 0xFF;
+                    let s = raw_time & 0xFF;
+                    let full_time = format!("{:02}:{:02}:{:02}", h, m, s);
+
+                    ui.row()
+                    .background(surface)
+                    .radius(10)
+                    .padding(12, 10)
+                    .align(Align::Center)
+                    .show(|ui| {
+                        ui.text(lang.tr("Heure actuelle", "Current time"))
+                        .font(Font::BodyStrong)
+                        .grow(1);
+                        ui.text(&full_time).font(Font::BodyStrong).color(accent);
+                    });
+
+                    if ui.button(lang.tr("+ 1 heure", "+ 1 hour")).clicked {
+                        let _ = librecalc_abi::set_time((h + 1) % 24, m, 0);
+                    }
+
+                    if ui.button(lang.tr("- 1 heure", "- 1 hour")).clicked {
+                        let _ = librecalc_abi::set_time((h + 23) % 24, m, 0);
+                    }
+
+                    if ui.button(lang.tr("+ 1 minute", "+ 1 minute")).clicked {
+                        let _ = librecalc_abi::set_time(h, (m + 1) % 60, 0);
+                    }
+
+                    if ui.button(lang.tr("+ 10 minutes", "+ 10 minutes")).clicked {
+                        let _ = librecalc_abi::set_time(h, (m + 10) % 60, 0);
+                    }
+
+                    if ui.button(lang.tr("Retour", "Back")).clicked {
                         page = Page::Main;
                     }
                 }
