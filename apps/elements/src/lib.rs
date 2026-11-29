@@ -201,16 +201,7 @@ fn render_table(ui: &mut Ui, state: &mut State) {
 }
 
 fn info_row(ui: &mut Ui, label: &str, value: &str) {
-    ui.row()
-    .padding(6, 3)
-    .background(NEUTRAL_800)
-    .radius(4)
-    .align(Align::Center)
-    .show(|ui| {
-        ui.text(label).color(SKY_300).font(Font::Small);
-        ui.spacer();
-        ui.text(value).color(WHITE).font(Font::Small);
-    });
+    ui.list_row(Icon::CircleDashed, label, value);
 }
 
 fn render_details(ui: &mut Ui, el: &Element) {
