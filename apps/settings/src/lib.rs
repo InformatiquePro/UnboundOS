@@ -95,6 +95,11 @@ fn main() -> u32 {
             usb_active = true;
         }
 
+        // Quitte l'application sur pression de la touche Home
+        if !usb_active && !usb_pending && ui.take(Key::Home) {
+            let _ = librecalc_abi::exit(0);
+        }
+
         if page != Page::Main && !usb_active && !usb_pending && ui.take(Key::Back) {
             page = Page::Main;
             precision_error = false;
