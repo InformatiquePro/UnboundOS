@@ -71,6 +71,7 @@ macro_rules! syscall_definitions {
             0x31 => fn wait_event(keys: u64, timeout_us: u32) -> u64 {
                 let end = n0120_hardware::micros() + u64::from(timeout_us);
                 loop {
+                    crate::svc::update_exam_led();
                     let now = crate::keyboard::scan(owner, next);
                     if now != keys || next.is_some() || n0120_hardware::micros() >= end {
                         return Ok(now);
@@ -81,7 +82,8 @@ macro_rules! syscall_definitions {
             0x41 => fn sleep_us(microseconds: u32) -> () {
                 let end = n0120_hardware::micros() + u64::from(microseconds);
                 while n0120_hardware::micros() < end {
-                    n0120_hardware::sleep_until(end);
+                    crate::svc::update_exam_led();
+                    n0120_hardware::sleep_until(end.min(n0120_hardware::micros() + 20_000));
                 }
                 Ok(())
             }

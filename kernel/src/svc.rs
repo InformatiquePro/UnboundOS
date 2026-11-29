@@ -20,7 +20,7 @@ pub fn init_led() {
     }
 }
 
-fn update_exam_led() {
+pub fn update_exam_led() {
     let exam_active = settings::get(setting::EXAM_MODE) == 1;
     let should_light = if exam_active {
         let now_us = micros();
