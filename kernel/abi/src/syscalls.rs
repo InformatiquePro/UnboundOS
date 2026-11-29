@@ -20,6 +20,7 @@ macro_rules! syscall_definitions {
                 n0120_hardware::power_off()
             }
             0x10 => fn exit(code: u32) -> () {
+                crate::svc::on_app_exit();
                 *next = Some(crate::process::exit(owner, Ok(code)));
                 Ok(())
             }
@@ -32,6 +33,7 @@ macro_rules! syscall_definitions {
                 Ok(crate::process::apps(headers))
             }
             0x14 => fn pause() -> () {
+                crate::svc::on_app_exit();
                 *next = Some(crate::process::pause(owner)?);
                 Ok(())
             }
@@ -97,8 +99,8 @@ macro_rules! syscall_definitions {
                 let percent = n0120_hardware::battery_percentage().map_err(|_| Error::EIO)?;
                 Ok(u32::from(percent) | u32::from(n0120_hardware::battery_is_charging()) << 8)
             }
-            0x61 => fn set_led(rgb565: u32) -> () {
-                crate::svc::set_user_led(rgb565 as u16);
+            0x61 => fn set_led(config: u32) -> () {
+                crate::svc::set_user_led(config);
                 Ok(())
             }
         }
