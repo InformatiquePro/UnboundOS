@@ -42,6 +42,14 @@ pub fn erase_internal_flash(address: u32) -> Result<(), ()> {
     // DfuSe sends an address inside the sector, not necessarily its start.
     let address = address & !(SECTOR_SIZE - 1);
     let metadata = unsafe { read_volatile(METADATA_START as *const [u8; 512]) };
+    erase_sector(address)?;
+    if address == INTERNAL_FLASH_END - SECTOR_SIZE {
+        program_words(METADATA_START, &metadata)?;
+    }
+    Ok(())
+}
+
+fn erase_sector(address: u32) -> Result<(), ()> {
     unlock()?;
     let flash = unsafe { &*FLASH::ptr() };
     flash.cr().modify(|_, w| unsafe {
@@ -56,11 +64,7 @@ pub fn erase_internal_flash(address: u32) -> Result<(), ()> {
     flash
         .cr()
         .modify(|_, w| w.ser().clear_bit().lock().set_bit());
-    result?;
-    if address == INTERNAL_FLASH_END - SECTOR_SIZE {
-        program_words(METADATA_START, &metadata)?;
-    }
-    Ok(())
+    result
 }
 
 pub fn program_internal_flash(address: u32, data: &[u8]) -> Result<(), ()> {
@@ -102,13 +106,34 @@ pub(crate) fn detect_pcb_revision() -> Option<u32> {
     }
 }
 
-pub fn restore_pcb_revision() -> Result<(), &'static str> {
+pub fn restore_pcb_revision(scratch: &mut [u8]) -> Result<(), &'static str> {
     if pcb_revision().is_some() {
         return Ok(());
     }
     let revision = detect_pcb_revision().ok_or("blank PCB revision, unrecognized straps")?;
-    program_words(METADATA_START, &(!revision).to_le_bytes())
-        .map_err(|_| "could not write PCB revision")
+    let word = (!revision).to_le_bytes();
+    if unsafe { read_volatile(METADATA_START as *const [u8; 32]) } == [0xFF; 32] {
+        return program_words(METADATA_START, &word).map_err(|_| "could not write PCB revision");
+    }
+
+    let sector = INTERNAL_FLASH_END - SECTOR_SIZE;
+    let scratch = scratch
+        .get_mut(..SECTOR_SIZE as usize)
+        .ok_or("PCB recovery needs 128 KiB scratch")?;
+    cortex_m::interrupt::free(|_| {
+        // A sector erase also removes the call table and any other contents, so preserve it all.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                sector as *const u8,
+                scratch.as_mut_ptr(),
+                scratch.len(),
+            );
+        }
+        let offset = (METADATA_START - sector) as usize;
+        scratch[offset..offset + word.len()].copy_from_slice(&word);
+        erase_sector(sector).map_err(|_| "could not erase PCB revision sector")?;
+        program_words(sector, scratch).map_err(|_| "could not restore PCB revision sector")
+    })
 }
 
 fn sample_with_pull_down(pin: u32) -> bool {

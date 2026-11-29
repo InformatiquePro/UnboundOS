@@ -64,7 +64,14 @@ pub fn boot_slot(base: u32) -> Result<(), &'static str> {
     }
     if epsilon {
         initialize_system(EPSILON_CPU_MHZ);
-        restore_pcb_revision()?;
+        // The bootloader runs in DTCM; AXI SRAM is free until the firmware starts.
+        let scratch = unsafe {
+            core::slice::from_raw_parts_mut(
+                AXI_SRAM.start as *mut u8,
+                (AXI_SRAM.end - AXI_SRAM.start) as usize,
+            )
+        };
+        restore_pcb_revision(scratch)?;
         initialize_battery()?;
         initialize_usb_hardware();
         let otg = unsafe { &*stm32h7::stm32h725::OTG1_HS_GLOBAL::ptr() };
