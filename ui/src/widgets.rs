@@ -52,7 +52,7 @@ impl Ui {
                 ui.icon(Icon::Lock).size(16).color(accent);
             }
             ui.text(&clock).font(Font::SmallStrong).color(secondary);
-            ui.text("•").font(Font::SmallStrong).color(secondary);
+            ui.text("|").font(Font::SmallStrong).color(secondary);
             ui.text(&battery).font(Font::SmallStrong).color(secondary);
             ui.icon(Icon::BatteryFull).size(16).color(secondary);
         });

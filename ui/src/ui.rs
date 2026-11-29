@@ -344,21 +344,22 @@ fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool) -> u64 {
         let now = librecalc_abi::uptime().unwrap_or(0);
         let timeout = match *held & ARROWS {
             _ if animating => 0,
-            0 => u32::MAX,
+            0 => 1_000_000, // Réveil toutes les 1 s pour actualiser l'heure et la batterie
             _ => repeat.saturating_sub(now) as u32,
         };
         let keys = librecalc_abi::wait_event(*held, timeout).unwrap_or(*held);
-        let now = librecalc_abi::uptime().unwrap_or(0);
+        let after = librecalc_abi::uptime().unwrap_or(0);
         let mut pressed = keys & !*held;
         if pressed & ARROWS != 0 {
-            *repeat = now + 400_000;
-        } else if keys & ARROWS != 0 && now >= *repeat {
-            (pressed, *repeat) = (keys & ARROWS, now + 80_000);
+            *repeat = after + 400_000;
+        } else if keys & ARROWS != 0 && after >= *repeat {
+            (pressed, *repeat) = (keys & ARROWS, after + 80_000);
         }
         // A modifier turning off presses nothing, but the status bar still has to show it.
         let modifiers = keys >> Key::ShiftOn as u8 != *held >> Key::ShiftOn as u8;
+        let timed_out = !animating && (*held & ARROWS) == 0 && keys == *held && after.saturating_sub(now) >= 900_000;
         *held = keys;
-        if pressed != 0 || modifiers || animating {
+        if pressed != 0 || modifiers || animating || timed_out {
             return pressed;
         }
     }
