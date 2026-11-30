@@ -80,6 +80,10 @@ fn main() -> ! {
     backlight.set_level(Backlight::MAX_LEVEL);
     led.set_color(Rgb565::BLACK);
 
+    if let Some(slot) = (0..2).find(|&slot| boot::exam_mode(slot)) {
+        let _ = boot::boot_slot(boot::SLOTS[slot]);
+    }
+
     let mut style = MonoTextStyle::new(&FONT_9X18, Rgb565::WHITE);
     style.background_color = Some(Rgb565::BLACK);
     let slots = [boot::get_slot(0), boot::get_slot(1)];

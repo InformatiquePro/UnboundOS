@@ -46,6 +46,31 @@ pub fn get_slot(slot: usize) -> Option<(&'static str, [u8; 8])> {
     Some((name, version))
 }
 
+pub fn exam_mode(slot: usize) -> bool {
+    let Some((name, _)) = get_slot(slot) else {
+        return false;
+    };
+    let persisting = SLOTS[slot] + 0x3f_0000;
+    if name == "Epsilon" {
+        let value = (persisting + 0x400..persisting + 0x1_0000)
+            .step_by(2)
+            .rev()
+            .map(|address| unsafe { read_volatile(address as *const u16) })
+            .find(|value| *value != u16::MAX)
+            .unwrap_or(0);
+        value & 0x8000 == 0 && (value & 1 == 1 || (1..=11).contains(&(value >> 1)))
+    } else {
+        // LibreCalc
+        (persisting..persisting + 0x1_0000)
+            .step_by(8)
+            .map(|address| unsafe { read_volatile(address as *const [u32; 2]) })
+            .take_while(|[key, _]| *key != u32::MAX)
+            .filter(|[key, _]| *key == 9)
+            .last()
+            .is_some_and(|[_, value]| value == 1)
+    }
+}
+
 #[cfg(target_arch = "arm")]
 pub fn boot_slot(base: u32) -> Result<(), &'static str> {
     initialize_spi()?;

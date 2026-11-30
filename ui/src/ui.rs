@@ -523,6 +523,12 @@ impl Ui {
         self.motions.clear();
     }
 
+    /// Slides forward to a screen, or back to the previous one.
+    pub fn transition(&mut self, forward: bool) {
+        self.set_focus(0);
+        self.entrance = Some(if forward { 320 } else { -320 });
+    }
+
     pub fn exit(&mut self, code: u32) {
         self.exit = Some(code);
     }

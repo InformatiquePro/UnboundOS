@@ -114,6 +114,7 @@ fn render(ui: &mut Ui, state: &mut State) {
     if state.details {
         if ui.pressed(Key::Back) {
             state.details = false;
+            ui.transition(false);
             return;
         }
         if ui.pressed(Key::Left) {
@@ -141,6 +142,7 @@ fn render(ui: &mut Ui, state: &mut State) {
             state.selected = move_selection(state.selected, 1, 0);
         } else if ui.pressed(Key::OK) || ui.pressed(Key::EXE) {
             state.details = true;
+            ui.transition(true);
             return;
         }
         render_table(ui, state);
@@ -205,7 +207,19 @@ fn render_table(ui: &mut Ui, state: &mut State) {
 }
 
 fn info_row(ui: &mut Ui, label: &str, value: &str) {
-    ui.list_row(Icon::CircleDashed, label, value);
+    let (surface, secondary) = (ui.theme.surface, ui.theme.secondary);
+    ui.row()
+        .focusable()
+        .background(surface)
+        .radius(10)
+        .padding(10, 8)
+        .gap(10)
+        .align(Align::Center)
+        .show(|ui| {
+            ui.text(label);
+            ui.spacer();
+            ui.text(value).color(secondary);
+        });
 }
 
 fn render_details(ui: &mut Ui, el: &Element) {
