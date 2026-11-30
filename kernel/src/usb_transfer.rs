@@ -6,7 +6,7 @@ use core::{
 };
 use librecalc_abi::CUSTOM_APP_FLASH;
 use n0120_hardware::{
-    FAST_CPU_MHZ, Key, erase_external_flash, initialize_spi, initialize_usb,
+    Key, STOCK_CPU_MHZ, erase_external_flash, initialize_spi, initialize_usb,
     program_external_flash, read_keyboard,
 };
 use usb_device::{
@@ -29,11 +29,11 @@ struct ExternalFlashDfu {
 
 impl DFUMemIO for ExternalFlashDfu {
     const INITIAL_ADDRESS_POINTER: u32 = CUSTOM_APP_FLASH.start;
-    const MEM_INFO_STRING: &'static str = "@CustomApps/0x90300000/240*004Kg";
+    const MEM_INFO_STRING: &'static str = "@CustomApps/0x90300000/15*064Kg";
     const TRANSFER_SIZE: u16 = 256;
-    const PROGRAM_TIME_MS: u32 = 50;
-    const ERASE_TIME_MS: u32 = 1500;
-    const FULL_ERASE_TIME_MS: u32 = 1500;
+    const PROGRAM_TIME_MS: u32 = 1;
+    const ERASE_TIME_MS: u32 = 1;
+    const FULL_ERASE_TIME_MS: u32 = 1;
 
     fn read(&mut self, address: u32, length: usize) -> Result<&[u8], DFUMemError> {
         if !self.spi_ready {
@@ -69,7 +69,7 @@ impl DFUMemIO for ExternalFlashDfu {
         }
 
         let data = &self.buffer[..length];
-        let res = cortex_m::interrupt::free(|_| program_external_flash::<false>(address, data));
+        let res = cortex_m::interrupt::free(|_| program_external_flash::<true>(address, data));
         if res.is_err() {
             return Err(DFUMemError::Prog);
         }
@@ -89,7 +89,7 @@ impl DFUMemIO for ExternalFlashDfu {
             return Err(DFUMemError::Address);
         }
 
-        let res = cortex_m::interrupt::free(|_| erase_external_flash::<false>(address));
+        let res = cortex_m::interrupt::free(|_| erase_external_flash::<true>(address));
         if res.is_err() {
             LAST_ERASE_ERR.store(1, Ordering::Relaxed);
             return Err(DFUMemError::Erase);
@@ -190,5 +190,5 @@ pub fn run_usb_transfer() -> u32 {
     BYTES_TRANSFERRED.store(0, Ordering::Relaxed);
     LAST_ERASE_ERR.store(0, Ordering::Relaxed);
     let spi_ready = initialize_spi().is_ok();
-    run_with_allocator(|| initialize_usb(FAST_CPU_MHZ * 500_000), spi_ready)
+    run_with_allocator(|| initialize_usb(STOCK_CPU_MHZ * 500_000), spi_ready)
 }
