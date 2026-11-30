@@ -12,6 +12,7 @@ mod flash;
 mod keyboard;
 mod led;
 mod mcu;
+mod rtc;
 mod spi;
 mod timer;
 mod usb;
@@ -31,6 +32,7 @@ pub use mcu::{
     AXI_SRAM, DTCM, EPSILON_CPU_MHZ, FAST_CPU_MHZ, ITCM, SRAM1_2, STOCK_CPU_MHZ, initialize_system,
     power_off, reset, standby, suspend,
 };
+pub use rtc::{get_time, initialize_rtc, set_time};
 pub use spi::{
     EXTERNAL_FLASH_END, EXTERNAL_FLASH_START, erase_external_flash, initialize_spi,
     program_external_flash,

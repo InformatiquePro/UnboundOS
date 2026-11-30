@@ -11,8 +11,8 @@ use embedded_graphics::{
     primitives::Rectangle,
 };
 use n0120_hardware::{
-    Console, Display, FAST_CPU_MHZ, initialize_battery, initialize_keyboard, initialize_system,
-    initialize_timer,
+    Console, Display, FAST_CPU_MHZ, initialize_battery, initialize_keyboard, initialize_rtc,
+    initialize_system, initialize_timer,
 };
 mod keyboard;
 mod memory;
@@ -20,7 +20,6 @@ mod process;
 mod settings;
 mod svc;
 mod usb_transfer;
-pub mod rtc;
 
 #[used]
 #[unsafe(link_section = ".image_header.version")]
@@ -68,7 +67,7 @@ fn main() -> ! {
     initialize_timer();
     svc::init_led();
     let _ = initialize_battery();
-    rtc::init();
+    initialize_rtc(settings::get(librecalc_abi::setting::TIME));
     process::init();
 
     writeln!(console, "Starting home...").unwrap();

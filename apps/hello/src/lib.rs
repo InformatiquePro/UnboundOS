@@ -7,7 +7,7 @@ use alloc::string::String;
 use graphite_ui::{Align, Icon, Ui, color::*};
 use librecalc_abi::{Key, setting};
 
-librecalc_abi::app!("Hello", main, graphite_ui::app_icon(Icon::Smile, ROSE_500));
+librecalc_abi::app!("UITest", main, graphite_ui::app_icon(Icon::Smile, ROSE_500));
 
 #[derive(Default)]
 struct State {

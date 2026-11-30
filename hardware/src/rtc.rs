@@ -4,9 +4,11 @@
 const PWR_CR1: *mut u32 = 0x5802_4800 as *mut u32;
 const RCC_CSR: *mut u32 = 0x5802_4474 as *mut u32;
 const RCC_BDCR: *mut u32 = 0x5802_4470 as *mut u32;
+const RCC_APB4ENR: *mut u32 = 0x5802_44F4 as *mut u32;
 
 const RTC_TR: *mut u32 = 0x5800_4000 as *mut u32;
 const RTC_DR: *mut u32 = 0x5800_4004 as *mut u32;
+const RTC_CR: *mut u32 = 0x5800_4008 as *mut u32;
 const RTC_ISR: *mut u32 = 0x5800_400C as *mut u32;
 const RTC_PRER: *mut u32 = 0x5800_4010 as *mut u32;
 const RTC_WPR: *mut u32 = 0x5800_4024 as *mut u32;
@@ -19,11 +21,16 @@ fn from_bcd(bcd: u32) -> u32 {
     ((bcd >> 4) & 0x0F) * 10 + (bcd & 0x0F)
 }
 
-pub fn init() {
+/// Starts the RTC, using `initial_time` only if the calendar was lost.
+pub fn initialize_rtc(initial_time: u32) {
     unsafe {
         // 1. Déverrouiller l'accès au domaine Backup (PWR_CR1.DBP = bit 8)
         let cr1 = PWR_CR1.read_volatile();
         PWR_CR1.write_volatile(cr1 | (1 << 8));
+        while (PWR_CR1.read_volatile() & (1 << 8)) == 0 {}
+
+        RCC_APB4ENR.write_volatile(RCC_APB4ENR.read_volatile() | (1 << 16));
+        let _ = RCC_APB4ENR.read_volatile();
 
         // 2. Activer l'oscillateur interne LSI (32 kHz) : RCC_CSR.LSION = bit 0
         let csr = RCC_CSR.read_volatile();
@@ -37,18 +44,31 @@ pub fn init() {
             RCC_BDCR.write_volatile(clean | (0b10 << 8) | (1 << 15));
         }
 
-        // 4. Configurer les prédiviseurs pour 32 kHz -> 1 Hz (PREDIV_A = 127, PREDIV_S = 249)
         RTC_WPR.write_volatile(0xCA);
         RTC_WPR.write_volatile(0x53);
 
-        RTC_ISR.write_volatile(RTC_ISR.read_volatile() | (1 << 7)); // INIT = 1
-        while (RTC_ISR.read_volatile() & (1 << 6)) == 0 {} // Attendre INITF
+        // INITS reste actif après un redémarrage : préserver l'horloge en cours.
+        if (RTC_ISR.read_volatile() & (1 << 4)) == 0 {
+            let h = to_bcd(((initial_time >> 16) & 0xFF).min(23));
+            let m = to_bcd(((initial_time >> 8) & 0xFF).min(59));
+            let s = to_bcd((initial_time & 0xFF).min(59));
 
-        RTC_PRER.write_volatile((127 << 16) | 249);
-        RTC_TR.write_volatile(0); // 00:00:00 au démarrage à froid
-        RTC_DR.write_volatile(0x0026_2101);
+            RTC_ISR.write_volatile(RTC_ISR.read_volatile() | (1 << 7)); // INIT = 1
+            while (RTC_ISR.read_volatile() & (1 << 6)) == 0 {} // Attendre INITF
 
-        RTC_ISR.write_volatile(RTC_ISR.read_volatile() & !(1 << 7)); // INIT = 0
+            // Prédiviseurs pour 32 kHz -> 1 Hz (PREDIV_A = 127, PREDIV_S = 249)
+            RTC_PRER.write_volatile((127 << 16) | 249);
+            RTC_TR.write_volatile((h << 16) | (m << 8) | s);
+            RTC_DR.write_volatile(0x0026_2101);
+
+            RTC_ISR.write_volatile(RTC_ISR.read_volatile() & !(1 << 7)); // INIT = 0
+        }
+
+        RTC_ISR.write_volatile(RTC_ISR.read_volatile() & !(1 << 5)); // RSF = 0
+        if (RTC_CR.read_volatile() & (1 << 5)) == 0 {
+            // BYPSHAD = 0
+            while (RTC_ISR.read_volatile() & (1 << 5)) == 0 {}
+        }
         RTC_WPR.write_volatile(0xFF);
     }
 }
@@ -66,10 +86,10 @@ pub fn get_time() -> u32 {
 }
 
 pub fn set_time(hours: u32, minutes: u32, seconds: u32) {
-    let h = to_bcd(hours.min(23));
-    let m = to_bcd(minutes.min(59));
-    let s = to_bcd(seconds.min(59));
-    let tr = (h << 16) | (m << 8) | s;
+    let h = hours.min(23);
+    let m = minutes.min(59);
+    let s = seconds.min(59);
+    let tr = (to_bcd(h) << 16) | (to_bcd(m) << 8) | to_bcd(s);
 
     unsafe {
         RTC_WPR.write_volatile(0xCA);
@@ -80,7 +100,11 @@ pub fn set_time(hours: u32, minutes: u32, seconds: u32) {
 
         RTC_TR.write_volatile(tr);
 
-        RTC_ISR.write_volatile(RTC_ISR.read_volatile() & !(1 << 7));
+        RTC_ISR.write_volatile(RTC_ISR.read_volatile() & !((1 << 7) | (1 << 5)));
+        if (RTC_CR.read_volatile() & (1 << 5)) == 0 {
+            // BYPSHAD = 0
+            while (RTC_ISR.read_volatile() & (1 << 5)) == 0 {}
+        }
         RTC_WPR.write_volatile(0xFF);
     }
 }

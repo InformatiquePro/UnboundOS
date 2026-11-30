@@ -6,13 +6,14 @@
 use std::{fmt::Write, fs};
 
 /// (name, weight, size in px). This order is `Font`'s.
-const FONTS: [(&str, &str, f32); 6] = [
+const FONTS: [(&str, &str, f32); 7] = [
     ("Small", "Medium", 11.0),
     ("SmallStrong", "SemiBold", 11.0),
     ("Body", "Medium", 13.0),
     ("BodyStrong", "SemiBold", 13.0),
     ("Title", "Medium", 15.0),
     ("TitleStrong", "SemiBold", 15.0),
+    ("DisplayStrong", "SemiBold", 48.0),
 ];
 /// Each icon comes in these sizes; graphite_ui picks by index.
 const ICON_SIZES: [f32; 3] = [16.0, 20.0, 24.0];
@@ -87,7 +88,7 @@ fn main() {
     )
     .unwrap();
     // Printable ASCII and Latin-1; the control codes in between come out empty.
-    out += "static FONTS: [FontData; 6] = [\n";
+    out += "static FONTS: [FontData; 7] = [\n";
     for (_, weight, size) in FONTS {
         let path = format!("assets/PlusJakartaSans-{weight}.ttf");
         out += &rasterize(

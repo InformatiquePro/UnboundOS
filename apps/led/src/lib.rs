@@ -77,8 +77,8 @@ fn main() -> u32 {
     let mut keep_on_exit = true;
 
     graphite_ui::run(|ui| {
-        if ui.take(Key::Home) {
-            ui.exit(0);
+        if ui.take(Key::Back) {
+            let _ = librecalc_abi::exit(0);
             return;
         }
         let fr = librecalc_abi::setting(setting::LANGUAGE) == Ok(0);

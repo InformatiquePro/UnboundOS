@@ -36,7 +36,9 @@ pub mod setting {
     pub const BRIGHTNESS: u32 = 8;
     /// 0 = Désactivé, 1 = Activé (Mode examen démo)
     pub const EXAM_MODE: u32 = 9;
-    pub const COUNT: usize = 10;
+    /// Dernière heure réglée : (heures << 16) | (minutes << 8) | secondes
+    pub const TIME: u32 = 10;
+    pub const COUNT: usize = 11;
 }
 
 crate::syscall_definitions!(app_calls);

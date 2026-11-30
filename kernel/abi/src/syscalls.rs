@@ -107,10 +107,14 @@ macro_rules! syscall_definitions {
                 Ok(crate::usb_transfer::run_usb_transfer())
             }
             0x63 => fn get_time() -> u32 {
-                Ok(crate::rtc::get_time())
+                Ok(n0120_hardware::get_time())
             }
             0x64 => fn set_time(hours: u32, minutes: u32, seconds: u32) -> () {
-                crate::rtc::set_time(hours, minutes, seconds);
+                let h = hours.min(23);
+                let m = minutes.min(59);
+                let s = seconds.min(59);
+                crate::settings::set(librecalc_abi::setting::TIME, (h << 16) | (m << 8) | s)?;
+                n0120_hardware::set_time(h, m, s);
                 Ok(())
             }
         }

@@ -112,6 +112,7 @@ pub struct Ui {
     clip: Rect,
     now: u64,
     animating: bool,
+    repaint_at: u64,
     color: u16,
     pub(crate) focus: usize,
     pub(crate) focusables: usize,
@@ -210,7 +211,8 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             ui.motion,
             ui.clip,
             ui.animating,
-        ) = (ui.theme.text, 0, 0, 0, SCREEN, false);
+            ui.repaint_at,
+        ) = (ui.theme.text, 0, 0, 0, SCREEN, false, u64::MAX);
         ui.commands.clear();
         let background = ui.theme.background;
         ui.column().background(background).show(|ui| {
@@ -335,18 +337,22 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         }
         previous = core::mem::take(&mut ui.commands);
 
-        ui.keys = next_keys(&mut ui.held, &mut repeat, ui.animating);
+        ui.keys = next_keys(&mut ui.held, &mut repeat, ui.animating, ui.repaint_at);
     }
 }
 
-fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool) -> u64 {
+fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool, repaint_at: u64) -> u64 {
     const ARROWS: u64 = 0b1111;
+    let deadline = librecalc_abi::uptime()
+        .unwrap_or(0)
+        .saturating_add(1_000_000)
+        .min(repaint_at);
     loop {
         let now = librecalc_abi::uptime().unwrap_or(0);
         let timeout = match *held & ARROWS {
             _ if animating => 0,
-            0 => 1_000_000, // Réveil toutes les 1 s pour actualiser l'heure et la batterie
-            _ => repeat.saturating_sub(now) as u32,
+            0 => deadline.saturating_sub(now) as u32,
+            _ => deadline.min(*repeat).saturating_sub(now) as u32,
         };
         let keys = librecalc_abi::wait_event(*held, timeout).unwrap_or(*held);
         let after = librecalc_abi::uptime().unwrap_or(0);
@@ -358,9 +364,8 @@ fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool) -> u64 {
         }
         // A modifier turning off presses nothing, but the status bar still has to show it.
         let modifiers = keys >> Key::ShiftOn as u8 != *held >> Key::ShiftOn as u8;
-        let timed_out = !animating && (*held & ARROWS) == 0 && keys == *held && after.saturating_sub(now) >= 900_000;
         *held = keys;
-        if pressed != 0 || modifiers || animating || timed_out {
+        if pressed != 0 || modifiers || animating || after >= deadline {
             return pressed;
         }
     }
@@ -503,6 +508,13 @@ impl Ui {
         }
         self.motion += 1;
         self.motions[self.motion - 1].value(to, self.now, milliseconds, &mut self.animating)
+    }
+
+    /// Requests a redraw after the given delay, without blocking input.
+    pub fn repaint_after(&mut self, milliseconds: u64) {
+        self.repaint_at = self
+            .repaint_at
+            .min(self.now.saturating_add(milliseconds.saturating_mul(1_000)));
     }
 
     pub fn set_focus(&mut self, focus: usize) {

@@ -121,7 +121,7 @@ fn main() -> u32 {
         }
 
         // Quitte l'application sur pression de la touche Home
-        if !usb_active && !usb_pending && ui.take(Key::Home) {
+        if !usb_active && !usb_pending && page == Page::Main && ui.take(Key::Back) {
             let _ = librecalc_abi::exit(0);
         }
 
@@ -612,22 +612,6 @@ fn main() -> u32 {
                 }
 
                 Page::About => {
-                    // Description de LibreCalc
-                    ui.column()
-                    .background(surface)
-                    .radius(10)
-                    .padding(12, 10)
-                    .gap(4)
-                    .show(|ui| {
-                        ui.text("LibreCalc OS").font(Font::BodyStrong).color(accent);
-                        ui.text(lang.tr(
-                            "LibreCalc est un projet expérimental et indépendant de système d'exploitation pour la calculatrice NumWorks N0120.",
-                            "LibreCalc is an experimental, independent operating system project for the NumWorks N0120 calculator.",
-                        ))
-                        .font(Font::Small)
-                        .color(secondary);
-                    });
-
                     // Bouton Contributors
                     if ui
                         .list_row(
