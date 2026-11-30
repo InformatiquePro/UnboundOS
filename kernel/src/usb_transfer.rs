@@ -4,9 +4,10 @@ use core::{
     mem::{MaybeUninit, size_of},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
+use librecalc_abi::CUSTOM_APP_FLASH;
 use n0120_hardware::{
-    EXTERNAL_FLASH_END, EXTERNAL_FLASH_START, FAST_CPU_MHZ, Key, erase_external_flash,
-    initialize_spi, initialize_usb, program_external_flash, read_keyboard,
+    FAST_CPU_MHZ, Key, erase_external_flash, initialize_spi, initialize_usb,
+    program_external_flash, read_keyboard,
 };
 use usb_device::{
     bus::{UsbBus, UsbBusAllocator},
@@ -27,13 +28,12 @@ struct ExternalFlashDfu {
 }
 
 impl DFUMemIO for ExternalFlashDfu {
-    const INITIAL_ADDRESS_POINTER: u32 = EXTERNAL_FLASH_START;
-    const MEM_INFO_STRING: &'static str =
-    "@ExternalFlash/0x90000000/08*004Kg,01*032Kg,127*064Kg";
+    const INITIAL_ADDRESS_POINTER: u32 = CUSTOM_APP_FLASH.start;
+    const MEM_INFO_STRING: &'static str = "@CustomApps/0x90300000/240*004Kg";
     const TRANSFER_SIZE: u16 = 256;
-    const PROGRAM_TIME_MS: u32 = 20;
-    const ERASE_TIME_MS: u32 = 600;
-    const FULL_ERASE_TIME_MS: u32 = 600;
+    const PROGRAM_TIME_MS: u32 = 50;
+    const ERASE_TIME_MS: u32 = 1500;
+    const FULL_ERASE_TIME_MS: u32 = 1500;
 
     fn read(&mut self, address: u32, length: usize) -> Result<&[u8], DFUMemError> {
         if !self.spi_ready {
@@ -42,12 +42,10 @@ impl DFUMemIO for ExternalFlashDfu {
         let end = address
         .checked_add(length as u32)
         .ok_or(DFUMemError::Address)?;
-        if !(EXTERNAL_FLASH_START..EXTERNAL_FLASH_END).contains(&address)
-            || end > EXTERNAL_FLASH_END
-            {
-                return Err(DFUMemError::Address);
-            }
-            Ok(unsafe { core::slice::from_raw_parts(address as *const u8, length) })
+        if !CUSTOM_APP_FLASH.contains(&address) || end > CUSTOM_APP_FLASH.end {
+            return Err(DFUMemError::Address);
+        }
+        Ok(unsafe { core::slice::from_raw_parts(address as *const u8, length) })
     }
 
     fn store_write_buffer(&mut self, source: &[u8]) -> Result<(), ()> {
@@ -66,14 +64,13 @@ impl DFUMemIO for ExternalFlashDfu {
         let end = address
         .checked_add(length as u32)
         .ok_or(DFUMemError::Address)?;
-        if !(EXTERNAL_FLASH_START..EXTERNAL_FLASH_END).contains(&address)
-            || end > EXTERNAL_FLASH_END
-            {
-                return Err(DFUMemError::Address);
-            }
+        if !CUSTOM_APP_FLASH.contains(&address) || end > CUSTOM_APP_FLASH.end {
+            return Err(DFUMemError::Address);
+        }
 
-            let data = &self.buffer[..length];
-        if program_external_flash::<false>(address, data).is_err() {
+        let data = &self.buffer[..length];
+        let res = cortex_m::interrupt::free(|_| program_external_flash::<false>(address, data));
+        if res.is_err() {
             return Err(DFUMemError::Prog);
         }
 
@@ -87,12 +84,13 @@ impl DFUMemIO for ExternalFlashDfu {
             LAST_ERASE_ERR.store(99, Ordering::Relaxed);
             return Err(DFUMemError::Erase);
         }
-        if !(EXTERNAL_FLASH_START..EXTERNAL_FLASH_END).contains(&address) {
+        if !CUSTOM_APP_FLASH.contains(&address) {
             LAST_ERASE_ERR.store(98, Ordering::Relaxed);
             return Err(DFUMemError::Address);
         }
 
-        if erase_external_flash::<false>(address).is_err() {
+        let res = cortex_m::interrupt::free(|_| erase_external_flash::<false>(address));
+        if res.is_err() {
             LAST_ERASE_ERR.store(1, Ordering::Relaxed);
             return Err(DFUMemError::Erase);
         }
@@ -138,7 +136,7 @@ fn run_with_allocator<B: UsbBus + 'static>(
     let mut device = UsbDeviceBuilder::new(allocator, UsbVidPid(0x0483, 0xA291))
     .strings(&[StringDescriptors::default()
     .manufacturer("LibreCalc and Contributors")
-    .product("LibreCalc External DFU")])
+    .product("LibreCalc Custom Apps DFU")])
     .unwrap()
     .max_packet_size_0(64)
     .unwrap()

@@ -13,6 +13,7 @@ pub const SCREEN_COPY: usize = 0x2400_1000;
 pub const LIBRARY: u32 = 0x9008_0000;
 pub const MATH_LIBRARY: u32 = 0x900C_0000;
 pub const APP_FLASH: core::ops::Range<u32> = 0x9010_0000..SETTINGS;
+pub const CUSTOM_APP_FLASH: core::ops::Range<u32> = 0x9030_0000..SETTINGS;
 pub const SETTINGS: u32 = 0x903F_0000;
 
 pub mod setting {

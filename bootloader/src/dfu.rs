@@ -158,7 +158,7 @@ pub fn run(display: &mut Display) -> ! {
     writeln!(log, "Press BACK to reboot").unwrap();
     let mut device = UsbDeviceBuilder::new(&allocator, UsbVidPid(0x0483, 0xA291))
         .strings(&[StringDescriptors::default()
-            .manufacturer("NumCrack")
+            .manufacturer("NumCrack and Contributors")
             .product("LibreCalc Bootloader")])
         .unwrap()
         .max_packet_size_0(64)

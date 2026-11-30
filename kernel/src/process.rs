@@ -4,7 +4,7 @@ use cortex_m::{
     interrupt::Mutex,
     peripheral::{FPU, SCB},
 };
-use librecalc_abi::{APP_FLASH, AppHeader, Error, SCREEN_COPY, app::APP_MAGIC};
+use librecalc_abi::{APP_FLASH, AppHeader, CUSTOM_APP_FLASH, Error, SCREEN_COPY, app::APP_MAGIC};
 
 use crate::memory::{self, PAGE_SIZE};
 
@@ -67,14 +67,35 @@ pub fn app_at(address: u32) -> Option<&'static AppHeader> {
 }
 
 pub fn apps(headers: &mut [u32]) -> u32 {
-    let (mut count, mut next) = (0, app_at(APP_FLASH.start));
+    let mut count = 0;
+
+    // 1. Applications intégrées (à partir de 0x9010_0000)
+    let mut next = app_at(APP_FLASH.start);
     while let Some(app) = next {
+        if app.address() >= CUSTOM_APP_FLASH.start {
+            break;
+        }
         if let Some(header) = headers.get_mut(count) {
             *header = app.address();
         }
         count += 1;
         next = app_at((app.address() + app.size).next_multiple_of(4096));
     }
+
+    // 2. Applications externes installées via DFU (0x9030_0000..0x903F_0000)
+    let mut addr = CUSTOM_APP_FLASH.start;
+    while addr < CUSTOM_APP_FLASH.end {
+        if let Some(app) = app_at(addr) {
+            if let Some(header) = headers.get_mut(count) {
+                *header = app.address();
+            }
+            count += 1;
+            addr = (app.address() + app.size).next_multiple_of(0x1_0000);
+        } else {
+            addr += 0x1_0000;
+        }
+    }
+
     count as u32
 }
 
