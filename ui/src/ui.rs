@@ -121,6 +121,7 @@ pub struct Ui {
     exit: Option<u32>,
     entrance: Option<i16>,
     failed: Option<(u32, Error)>,
+    leave_exam: bool,
 }
 
 pub struct Response {
@@ -214,9 +215,22 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             ui.repaint_at,
         ) = (ui.theme.text, 0, 0, 0, SCREEN, false, u64::MAX);
         ui.commands.clear();
+        // Ask each time a computer is plugged in during an exam; unplugging takes the question away.
+        let exam = Key::Computer.is_pressed(ui.keys)
+            && librecalc_abi::setting(setting::EXAM_MODE) == Ok(1);
+        ui.leave_exam = Key::Computer.is_pressed(ui.held) && (ui.leave_exam || exam);
         let background = ui.theme.background;
         ui.column().background(background).show(|ui| {
             app(ui);
+            if ui.leave_exam {
+                let message = "A computer is connected.";
+                if let Some(picked) = ui.dialog("Leave exam mode?", message, &["No", "Yes"]).0 {
+                    ui.leave_exam = false;
+                    if picked == 1 {
+                        let _ = librecalc_abi::leave_exam();
+                    }
+                }
+            }
             let Some((failed, error)) = ui.failed else {
                 return;
             };
@@ -321,8 +335,8 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         };
         let targets = &ui.targets[range.clone()];
         let focus = range.start + navigate(focus.saturating_sub(range.start), targets, ui.keys);
-        if Key::Home.is_pressed(ui.keys) && librecalc_abi::pause().is_ok() {
-            ui.entrance = Some(320);
+        if Key::Home.is_pressed(ui.keys) && librecalc_abi::pid() != Ok(1) {
+            let _ = librecalc_abi::exit(0);
         }
         if keys != 0 || focus != ui.focus {
             (ui.focus, ui.keys) = (focus, 0);

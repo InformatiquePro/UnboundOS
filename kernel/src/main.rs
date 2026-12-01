@@ -14,11 +14,13 @@ use n0120_hardware::{
     Console, Display, FAST_CPU_MHZ, initialize_battery, initialize_keyboard, initialize_rtc,
     initialize_system, initialize_timer,
 };
+mod exam;
 mod keyboard;
 mod memory;
 mod process;
 mod settings;
 mod svc;
+mod usb;
 
 #[used]
 #[unsafe(link_section = ".image_header.version")]
@@ -64,12 +66,16 @@ fn main() -> ! {
     core.SCB.enable_dcache(&mut core.CPUID);
     initialize_keyboard();
     initialize_timer();
-    svc::init_led();
     let _ = initialize_battery();
     initialize_rtc(settings::get(librecalc_abi::setting::TIME));
     process::init();
+    usb::init();
+    if settings::get(librecalc_abi::setting::EXAM_MODE) == 1 {
+        exam::start(core.SYST);
+    }
 
     writeln!(console, "Starting home...").unwrap();
     let _ = librecalc_abi::exit(0);
     unreachable!("exit returned to the boot thread")
 }
+

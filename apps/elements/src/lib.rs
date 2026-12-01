@@ -8,7 +8,7 @@ use data::{ELEMENTS, Element, Family, unpack};
 use graphite_ui::{Align, Font, Icon, Ui, color::*};
 use librecalc_abi::Key;
 
-librecalc_abi::app!("Elements", main, graphite_ui::app_icon(Icon::CircleDashed, SKY_500));
+librecalc_abi::app!("Elements", main, graphite_ui::app_icon(Icon::CircleDashed, SKY_500), EXAM);
 
 struct StackBuf<const N: usize> {
     buf: [u8; N],

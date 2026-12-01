@@ -16,24 +16,35 @@ macro_rules! syscall_definitions {
             0x02 => fn reset() -> () {
                 n0120_hardware::reset()
             }
+            0x53 => fn leave_exam() -> () {
+                if !crate::usb::computer() {
+                    return Err(Error::EACCES);
+                }
+                crate::settings::set(librecalc_abi::setting::EXAM_MODE, 0)?;
+                n0120_hardware::reset()
+            }
             0x03 => fn power_off() -> () {
                 n0120_hardware::power_off()
             }
             0x10 => fn exit(code: u32) -> () {
-                crate::svc::on_app_exit();
                 *next = Some(crate::process::exit(owner, Ok(code)));
                 Ok(())
             }
             0x11 => fn launch(app: u32) -> u32 {
                 let app = crate::process::app_at(app).ok_or(Error::EINVAL)?;
+                if !crate::process::allowed(app) {
+                    return Err(Error::EACCES);
+                }
                 *next = Some(crate::process::launch(owner, app)?);
                 Ok(0)
             }
             0x12 => fn apps(headers: &mut [u32]) -> u32 {
                 Ok(crate::process::apps(headers))
             }
+            0x13 => fn pid() -> u32 {
+                Ok(owner)
+            }
             0x14 => fn pause() -> () {
-                crate::svc::on_app_exit();
                 *next = Some(crate::process::pause(owner)?);
                 Ok(())
             }
@@ -73,7 +84,6 @@ macro_rules! syscall_definitions {
             0x31 => fn wait_event(keys: u64, timeout_us: u32) -> u64 {
                 let end = n0120_hardware::micros() + u64::from(timeout_us);
                 loop {
-                    crate::svc::update_exam_led();
                     let now = crate::keyboard::scan(owner, next);
                     if now != keys || next.is_some() || n0120_hardware::micros() >= end {
                         return Ok(now);
@@ -84,8 +94,7 @@ macro_rules! syscall_definitions {
             0x41 => fn sleep_us(microseconds: u32) -> () {
                 let end = n0120_hardware::micros() + u64::from(microseconds);
                 while n0120_hardware::micros() < end {
-                    crate::svc::update_exam_led();
-                    n0120_hardware::sleep_until(end.min(n0120_hardware::micros() + 20_000));
+                    n0120_hardware::sleep_until(end);
                 }
                 Ok(())
             }
@@ -93,15 +102,18 @@ macro_rules! syscall_definitions {
                 Ok(crate::settings::get(key))
             }
             0x51 => fn set_setting(key: u32, value: u32) -> () {
+                if key == librecalc_abi::setting::EXAM_MODE {
+                    return Err(Error::EACCES);
+                }
                 crate::settings::set(key, value)
+            }
+            0x52 => fn enter_exam() -> () {
+                crate::settings::set(librecalc_abi::setting::EXAM_MODE, 1)?;
+                n0120_hardware::reset()
             }
             0x60 => fn battery() -> u32 {
                 let percent = n0120_hardware::battery_percentage().map_err(|_| Error::EIO)?;
                 Ok(u32::from(percent) | u32::from(n0120_hardware::battery_is_charging()) << 8)
-            }
-            0x61 => fn set_led(config: u32) -> () {
-                crate::svc::set_user_led(config);
-                Ok(())
             }
             0x63 => fn get_time() -> u32 {
                 Ok(n0120_hardware::get_time())
@@ -181,6 +193,8 @@ keys! {
     Ans = 51,
     EXE = 52,
     // the kernel reports SHIFT and ALPHA (once or locked) for the presses in each scan.
+    // Computer is held while a computer is connected (in exam mode, it may end the exam).
+    Computer = 60,
     ShiftOn = 61,
     AlphaOn = 62,
     AlphaLock = 63,
@@ -304,9 +318,6 @@ impl<T> Arg for &mut [T] {
         Ok(unsafe { core::slice::from_raw_parts_mut(address as *mut T, registers[1] as usize) })
     }
 }
-
-/// The address of a slice an app passed, once it's aligned and the app may access all of it.
-/// An empty slice gets a dangling address, since apps may pass anything for one.
 unsafe fn checked<T>(
     registers: &[u32],
     check: impl FnOnce(u32, u32, bool) -> Result<(), Error>,

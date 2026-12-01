@@ -737,14 +737,10 @@ dependencies = [
  "embedded-graphics",
  "librecalc-abi",
  "n0120-hardware",
-]
-
-[[package]]
-name = "librecalc-led"
-version = "0.1.0"
-dependencies = [
- "graphite-ui",
- "librecalc-abi",
+ "stm32h7",
+ "synopsys-usb-otg",
+ "usb-device",
+ "usbd-dfu",
 ]
 
 [[package]]

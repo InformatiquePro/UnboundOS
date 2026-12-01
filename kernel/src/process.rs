@@ -4,7 +4,7 @@ use cortex_m::{
     interrupt::Mutex,
     peripheral::{FPU, SCB},
 };
-use librecalc_abi::{APP_FLASH, AppHeader, CUSTOM_APP_FLASH, Error, SCREEN_COPY, app::APP_MAGIC};
+use librecalc_abi::{APP_FLASH, AppHeader, Error, SCREEN_COPY, app::APP_MAGIC};
 
 use crate::memory::{self, PAGE_SIZE};
 
@@ -43,6 +43,15 @@ pub fn current() -> Option<(u32, Process)> {
 unsafe extern "C" {
     #[link_name = "__app_header"]
     static BOOT: AppHeader;
+    /// End of the apps bundled with this firmware, from build.rs.
+    static __apps_end: u8;
+}
+
+/// In exam mode, only apps bundled with the firmware that carry the EXAM flag run.
+pub fn allowed(app: &AppHeader) -> bool {
+    crate::settings::get(librecalc_abi::setting::EXAM_MODE) != 1
+        || app.flags & librecalc_abi::app::EXAM != 0
+            && app.address() < &raw const __apps_end as u32
 }
 
 pub fn init() {
@@ -59,7 +68,7 @@ pub fn app_at(address: u32) -> Option<&'static AppHeader> {
     let app = fits.then(|| unsafe { &*(address as *const AppHeader) })?;
     let valid = app.magic == APP_MAGIC
         && app.magic_end == APP_MAGIC
-        && app.schema == 1
+        && app.schema == 2
         && app.size >= core::mem::size_of::<AppHeader>() as u32
         && app.entry < app.size
         && app.name < app.size;
@@ -67,35 +76,16 @@ pub fn app_at(address: u32) -> Option<&'static AppHeader> {
 }
 
 pub fn apps(headers: &mut [u32]) -> u32 {
-    let mut count = 0;
-
-    // 1. Applications intégrées (à partir de 0x9010_0000)
-    let mut next = app_at(APP_FLASH.start);
+    let (mut count, mut next) = (0, app_at(APP_FLASH.start));
     while let Some(app) = next {
-        if app.address() >= CUSTOM_APP_FLASH.start {
-            break;
-        }
-        if let Some(header) = headers.get_mut(count) {
-            *header = app.address();
-        }
-        count += 1;
-        next = app_at((app.address() + app.size).next_multiple_of(4096));
-    }
-
-    // 2. Applications externes installées via DFU (0x9030_0000..0x903F_0000)
-    let mut addr = CUSTOM_APP_FLASH.start;
-    while addr < CUSTOM_APP_FLASH.end {
-        if let Some(app) = app_at(addr) {
+        if allowed(app) {
             if let Some(header) = headers.get_mut(count) {
                 *header = app.address();
             }
             count += 1;
-            addr = (app.address() + app.size).next_multiple_of(0x1_0000);
-        } else {
-            addr += 0x1_0000;
         }
+        next = app_at((app.address() + app.size).next_multiple_of(4096));
     }
-
     count as u32
 }
 
@@ -147,8 +137,6 @@ pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
     })
 }
 
-/// Closes `owner`; the app that launched it gets the screen back, its launch call returning
-/// `result`.
 pub fn exit(owner: u32, result: Result<u32, Error>) -> usize {
     cortex_m::interrupt::free(|cs| {
         let processes = &mut *PROCESSES.borrow(cs).borrow_mut();
@@ -298,10 +286,9 @@ unsafe extern "C" {
     fn HardFault();
 }
 
-/// Closes the app that crashed; whoever launched it learns with `EFAULT`.
 extern "C" fn fault() -> usize {
     let scb = unsafe { &*SCB::PTR };
-    unsafe { scb.cfsr.write(scb.cfsr.read()) }; // Clear the fault status for the next one.
+    unsafe { scb.cfsr.write(scb.cfsr.read()) }; 
     let (id, _) = current().expect("app fault without a process");
     exit(id, Err(Error::EFAULT))
 }

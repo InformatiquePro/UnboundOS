@@ -17,7 +17,8 @@ use librecalc_math::{
 librecalc_abi::app!(
     "Calcul",
     main,
-    graphite_ui::app_icon(Icon::Calculator, AMBER_600)
+    graphite_ui::app_icon(Icon::Calculator, AMBER_600),
+    EXAM
 );
 
 const MAX_EXPR: usize = 160;

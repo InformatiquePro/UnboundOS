@@ -19,12 +19,19 @@ unsafe impl synopsys_usb_otg::UsbPeripheral for Usb {
     fn enable() {
         let rcc = unsafe { &*stm32h725::RCC::ptr() };
         rcc.ahb1enr().modify(|_, w| w.usb1otghsen().enabled());
+        // With the internal full-speed PHY, the ULPI clock left on in sleep stops USB at every wfi.
+        rcc.ahb1lpenr().modify(|_, w| w.usb1otgulpilpen().disabled());
         let _ = rcc.ahb1enr().read().bits();
     }
 
     fn ahb_frequency_hz(&self) -> u32 {
         self.ahb_frequency_hz
     }
+}
+
+pub fn usb_powered() -> bool {
+    let port = unsafe { &*stm32h725::GPIOA::ptr() };
+    port.idr().read().bits() & (1 << 9) != 0
 }
 
 pub fn initialize_usb_hardware() {
@@ -52,7 +59,6 @@ pub fn initialize_usb_hardware() {
     <Usb as synopsys_usb_otg::UsbPeripheral>::enable();
 }
 
-// Call once for the singleton memory; building a device from this allocator connects USB.
 pub fn initialize_usb(ahb_frequency_hz: u32) -> UsbBusAllocator<UsbBus<Usb>> {
     initialize_usb_hardware();
 
@@ -60,11 +66,9 @@ pub fn initialize_usb(ahb_frequency_hz: u32) -> UsbBusAllocator<UsbBus<Usb>> {
     UsbBus::new(Usb { ahb_frequency_hz }, memory)
 }
 
-// The NumWorks web updater only accepts this product name and reads the model from bcdDevice.
 pub const USB_PRODUCT: &str = "NumWorks Calculator";
 pub const USB_DEVICE_RELEASE: u16 = 0x0120;
 
-// Same serial as Epsilon: base64 of the 96-bit unique ID; the updater needs exactly 16 chars.
 pub fn serial_number(buffer: &mut [u8; 16]) -> &str {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let uid = unsafe { core::ptr::read_volatile(0x1FF1_E800 as *const [u8; 12]) };

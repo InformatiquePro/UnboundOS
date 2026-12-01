@@ -19,5 +19,11 @@ fn main() {
             println!("cargo:rustc-link-arg=--just-symbols={}", boot.display());
         }
         println!("cargo:rerun-if-changed={}", boot.display());
+
+        // Apps up to the end of this firmware's bundle may run in exam mode (see process.rs).
+        let apps = boot.with_file_name("apps.bin");
+        let end = 0x9010_0000 + std::fs::metadata(&apps).map_or(0, |apps| apps.len());
+        println!("cargo:rustc-link-arg=--defsym=__apps_end={end}");
+        println!("cargo:rerun-if-changed={}", apps.display());
     }
 }

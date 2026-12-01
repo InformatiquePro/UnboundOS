@@ -19,7 +19,10 @@ pub fn scan(owner: u32, next: &mut Option<usize>) -> u64 {
         let pressed = keys & !previous;
         shift ^= Key::Shift.is_pressed(pressed);
         alpha = (alpha + u8::from(Key::Alpha.is_pressed(pressed))) % 3;
-        let shown = keys | u64::from(shift) << Key::ShiftOn as u8 | u64::from(alpha) << Key::AlphaOn as u8;
+        let shown = keys
+            | u64::from(crate::usb::computer()) << Key::Computer as u8
+            | u64::from(shift) << Key::ShiftOn as u8
+            | u64::from(alpha) << Key::AlphaOn as u8;
         if pressed & !(1 << Key::Shift as u8 | 1 << Key::Alpha as u8) != 0 {
             (shift, alpha) = (false, alpha & 2);
         }

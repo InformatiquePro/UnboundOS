@@ -39,5 +39,6 @@ pub use spi::{
 };
 pub use timer::{initialize_timer, micros, sleep_until};
 pub use usb::{
-    USB_DEVICE_RELEASE, USB_PRODUCT, initialize_usb, initialize_usb_hardware, serial_number,
+    USB_DEVICE_RELEASE, USB_PRODUCT, Usb, initialize_usb, initialize_usb_hardware, serial_number,
+    usb_powered,
 };

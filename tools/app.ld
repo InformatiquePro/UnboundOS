@@ -21,13 +21,14 @@ SECTIONS
   {
     __app_header = .;
     LONG(0x5041434C)             /* "LCAP" */
-    LONG(1)                      /* schema */
+    LONG(2)                      /* schema */
     LONG(__app_end - __app_header)
     LONG(_start - __app_header)
     LONG(__app_name - __app_header)
     LONG(__app_icon - __app_header)
     LONG(0)                      /* icon size: 0 means a Graphite icon */
     LONG(__bss_end - __app_ram)
+    KEEP(*(.rodata.app_flags))   /* flags, from app!() */
     LONG(0x5041434C)
     KEEP(*(.rodata.app_name))
     KEEP(*(.rodata.app_icon))
@@ -54,3 +55,4 @@ SECTIONS
 }
 
 ASSERT(__bss_end <= 0x24001000, "app globals outgrew their 4 KiB page");
+ASSERT(__app_name - __app_header == 40, "the app header is 10 words: is __app_flags missing?");

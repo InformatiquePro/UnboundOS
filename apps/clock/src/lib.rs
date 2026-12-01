@@ -7,7 +7,7 @@ use alloc::format;
 use graphite_ui::{Align, Font};
 use librecalc_abi::Key;
 
-librecalc_abi::app!("Horloge", main, 1);
+librecalc_abi::app!("Horloge", main, 1, EXAM);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {

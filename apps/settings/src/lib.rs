@@ -8,7 +8,7 @@ use alloc::string::ToString;
 use graphite_ui::{Align, Font, Icon};
 use librecalc_abi::{Key, setting};
 
-librecalc_abi::app!("Paramètres", main, 1);
+librecalc_abi::app!("Paramètres", main, 1, EXAM);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -101,6 +101,7 @@ fn main() -> u32 {
     let mut page = Page::Main;
     let mut precision_input = format!("{}", get_precision());
     let mut precision_error = false;
+    let mut confirm_exam = false;
 
     graphite_ui::run(|ui| {
         let lang = Lang::current();
@@ -153,8 +154,8 @@ fn main() -> u32 {
                 .background(led_color)
                 .show(|_| {});
                 ui.text(lang.tr(
-                    "Mode examen actif (Démo)",
-                                "Exam mode active (Demo)",
+                    "Mode examen actif",
+                                "Exam mode active",
                 ))
                 .font(Font::Small)
                 .color(danger)
@@ -489,22 +490,26 @@ fn main() -> u32 {
                         .grow(1);
                     });
 
-                    ui.text(lang.tr(
-                        "Mode développement : active l'indicateur LED clignotant et le drapeau examen. Désactivable à tout moment sans câble.",
-                        "Developer mode: enables blinking LED indicator and exam flag. Can be disabled anytime without a cable.",
-                    ))
+                    ui.text(if exam_active {
+                        lang.tr(
+                            "Branchez la calculatrice à un ordinateur pour quitter le mode examen.",
+                            "Connect the calculator to a computer to leave exam mode.",
+                        )
+                    } else {
+                        lang.tr(
+                            "La calculatrice redémarre. Seules les applications autorisées restent disponibles, et seul un ordinateur peut désactiver le mode examen.",
+                            "The calculator restarts. Only allowed apps stay available, and only a computer can turn exam mode off.",
+                        )
+                    })
                     .font(Font::Small)
                     .color(secondary);
 
-                    let toggle_label = if exam_active {
-                        lang.tr("Désactiver le mode examen", "Disable exam mode")
-                    } else {
-                        lang.tr("Activer le mode examen (Démo)", "Enable exam mode (Demo)")
-                    };
-
-                    if ui.button(toggle_label).clicked {
-                        let next = if exam_active { 0 } else { 1 };
-                        let _ = librecalc_abi::set_setting(setting::EXAM_MODE, next);
+                    if !exam_active
+                        && ui
+                            .button(lang.tr("Activer le mode examen", "Enable exam mode"))
+                            .clicked
+                    {
+                        confirm_exam = true;
                     }
 
                     if ui.button(lang.tr("Retour", "Back")).clicked {
@@ -594,5 +599,20 @@ fn main() -> u32 {
                 }
             }
         });
+
+        if confirm_exam {
+            let message = lang.tr(
+                "Seul un ordinateur pourra le désactiver.",
+                "Only a computer can turn it off again.",
+            );
+            let buttons = [lang.tr("Annuler", "Cancel"), lang.tr("Activer", "Enable")];
+            ui.dialog(lang.tr("Activer le mode examen ?", "Enable exam mode?"), message, &buttons)
+                .on_change(|picked| {
+                    confirm_exam = false;
+                    if picked == 1 {
+                        let _ = librecalc_abi::enter_exam();
+                    }
+                });
+        }
     })
 }
