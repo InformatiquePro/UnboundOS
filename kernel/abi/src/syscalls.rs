@@ -103,9 +103,6 @@ macro_rules! syscall_definitions {
                 crate::svc::set_user_led(config);
                 Ok(())
             }
-            0x62 => fn usb_transfer() -> u32 {
-                Ok(crate::usb_transfer::run_usb_transfer())
-            }
             0x63 => fn get_time() -> u32 {
                 Ok(n0120_hardware::get_time())
             }

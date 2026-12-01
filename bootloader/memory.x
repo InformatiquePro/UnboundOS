@@ -11,9 +11,10 @@ MEMORY
 _stack_start = ORIGIN(RAM) + LENGTH(RAM);
 
 /* Stock bootloader header at 0x08000244. Without it Epsilon 26.4+ overwrites internal flash with
-   its own bootloader and sets RDP1. These vector slots are unused, so they can hold the header. */
+   its own bootloader and sets RDP1. These vector slots are unused, so they can hold the header.
+   Epsilon replaces any bootloader older than its own (26.4.0 needs version > 0, 26.4.1 > 1), so claim the newest. */
 BDMA_CH0 = 0xDEC0B007;
-BDMA_CH1 = 1;
+BDMA_CH1 = 0x7FFFFFFF;
 BDMA_CH2 = 0xDEC0B007;
 _stext = ALIGN(ADDR(.boot_services) + SIZEOF(.boot_services), 4);
 

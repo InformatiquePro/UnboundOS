@@ -9,9 +9,9 @@ use embedded_graphics::{
 };
 use n0120_hardware::{
     Console, Display, EXTERNAL_FLASH_END, EXTERNAL_FLASH_START, INTERNAL_FLASH_END,
-    INTERNAL_FLASH_START, Key, STOCK_CPU_MHZ, erase_external_flash, erase_internal_flash,
-    initialize_spi, initialize_usb, program_external_flash, program_internal_flash, read_keyboard,
-    reset,
+    INTERNAL_FLASH_START, Key, STOCK_CPU_MHZ, USB_DEVICE_RELEASE, USB_PRODUCT,
+    erase_external_flash, erase_internal_flash, initialize_spi, initialize_usb,
+    program_external_flash, program_internal_flash, read_keyboard, reset, serial_number,
 };
 use usb_device::device::{StringDescriptors, UsbDeviceBuilder, UsbVidPid};
 use usbd_dfu::{DFUClass, DFUManifestationError, DFUMemError, DFUMemIO};
@@ -156,11 +156,14 @@ pub fn run(display: &mut Display) -> ! {
         writeln!(log, "External flash unavailable").unwrap();
     }
     writeln!(log, "Press BACK to reboot").unwrap();
+    let mut serial = [0; 16];
     let mut device = UsbDeviceBuilder::new(&allocator, UsbVidPid(0x0483, 0xA291))
         .strings(&[StringDescriptors::default()
             .manufacturer("NumCrack and Contributors")
-            .product("LibreCalc Bootloader")])
+            .product(USB_PRODUCT)
+            .serial_number(serial_number(&mut serial))])
         .unwrap()
+        .device_release(USB_DEVICE_RELEASE)
         .max_packet_size_0(64)
         .unwrap()
         .build();
@@ -188,11 +191,14 @@ pub fn recovery() -> ! {
             stored: 0,
         },
     );
+    let mut serial = [0; 16];
     let mut device = UsbDeviceBuilder::new(&allocator, UsbVidPid(0x0483, 0xA291))
         .strings(&[StringDescriptors::default()
             .manufacturer("NumCrack")
-            .product("LibreCalc Recovery")])
+            .product(USB_PRODUCT)
+            .serial_number(serial_number(&mut serial))])
         .unwrap()
+        .device_release(USB_DEVICE_RELEASE)
         .max_packet_size_0(64)
         .unwrap()
         .build();

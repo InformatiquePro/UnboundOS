@@ -19,7 +19,6 @@ mod memory;
 mod process;
 mod settings;
 mod svc;
-mod usb_transfer;
 
 #[used]
 #[unsafe(link_section = ".image_header.version")]

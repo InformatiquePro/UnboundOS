@@ -59,3 +59,20 @@ pub fn initialize_usb(ahb_frequency_hz: u32) -> UsbBusAllocator<UsbBus<Usb>> {
     let memory = cortex_m::singleton!(: [u32; 1024] = [0; 1024]).unwrap();
     UsbBus::new(Usb { ahb_frequency_hz }, memory)
 }
+
+// The NumWorks web updater only accepts this product name and reads the model from bcdDevice.
+pub const USB_PRODUCT: &str = "NumWorks Calculator";
+pub const USB_DEVICE_RELEASE: u16 = 0x0120;
+
+// Same serial as Epsilon: base64 of the 96-bit unique ID; the updater needs exactly 16 chars.
+pub fn serial_number(buffer: &mut [u8; 16]) -> &str {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let uid = unsafe { core::ptr::read_volatile(0x1FF1_E800 as *const [u8; 12]) };
+    for (bytes, chars) in uid.chunks(3).zip(buffer.chunks_mut(4)) {
+        let bits = u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]);
+        for (i, char) in chars.iter_mut().enumerate() {
+            *char = ALPHABET[(bits >> (18 - 6 * i)) as usize & 63];
+        }
+    }
+    core::str::from_utf8(buffer).unwrap()
+}

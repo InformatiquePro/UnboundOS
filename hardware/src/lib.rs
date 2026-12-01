@@ -38,4 +38,6 @@ pub use spi::{
     program_external_flash,
 };
 pub use timer::{initialize_timer, micros, sleep_until};
-pub use usb::{initialize_usb, initialize_usb_hardware};
+pub use usb::{
+    USB_DEVICE_RELEASE, USB_PRODUCT, initialize_usb, initialize_usb_hardware, serial_number,
+};
