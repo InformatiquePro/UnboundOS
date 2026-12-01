@@ -16,9 +16,11 @@ use n0120_hardware::{
 use usb_device::device::{StringDescriptors, UsbDeviceBuilder, UsbVidPid};
 use usbd_dfu::{DFUClass, DFUManifestationError, DFUMemError, DFUMemIO};
 
+const TRANSFER_SIZE: u16 = 1024;
+
 struct Flash<const RECOVERY: bool> {
     external: bool,
-    buffer: [u8; 256],
+    buffer: [u8; TRANSFER_SIZE as usize],
     stored: usize,
 }
 
@@ -39,10 +41,10 @@ impl<const RECOVERY: bool> DFUMemIO for Flash<RECOVERY> {
     } else {
         "@Flash/0x08000000/04*128Kg/0x90000000/08*004Kg,01*032Kg,127*064Kg"
     };
-    const TRANSFER_SIZE: u16 = 256;
-    const PROGRAM_TIME_MS: u32 = 1;
-    const ERASE_TIME_MS: u32 = 1;
-    const FULL_ERASE_TIME_MS: u32 = 1;
+    const TRANSFER_SIZE: u16 = TRANSFER_SIZE;
+    const PROGRAM_TIME_MS: u32 = 5;
+    const ERASE_TIME_MS: u32 = 200;
+    const FULL_ERASE_TIME_MS: u32 = 200;
 
     fn read(&mut self, address: u32, length: usize) -> Result<&[u8], DFUMemError> {
         let end = address
@@ -140,7 +142,7 @@ pub fn run(display: &mut Display) -> ! {
         &allocator,
         Flash::<false> {
             external,
-            buffer: [0; 256],
+            buffer: [0; TRANSFER_SIZE as usize],
             stored: 0,
         },
     );
@@ -187,7 +189,7 @@ pub fn recovery() -> ! {
         &allocator,
         Flash::<true> {
             external: false,
-            buffer: [0; 256],
+            buffer: [0; TRANSFER_SIZE as usize],
             stored: 0,
         },
     );
