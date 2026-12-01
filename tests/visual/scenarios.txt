@@ -1,0 +1,9 @@
+# Visual regression scenarios for `make visual-test`.
+# Format: name: KEY KEY ...   (key names from `Key` in kernel/abi/src/syscalls.rs)
+# `wait` lets ~0.25 s of guest time pass (e.g. while an app starts).
+# Frames are captured after boot, after each key, and after an idle period.
+
+bootloader:
+home: OK
+home-navigate: OK wait wait Right Down
+calculation: OK wait wait OK wait wait One Plus Two
