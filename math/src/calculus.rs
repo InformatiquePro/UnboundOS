@@ -67,8 +67,12 @@ pub fn brent_root<F: FnMut(f64) -> f64>(mut a: f64, mut b: f64, mut f: F) -> Opt
             return Some(b);
         }
         if fabs(fc) < fabs(fb) {
-            a = b; b = c; c = a;
-            fa = fb; fb = fc; fc = fa;
+            a = b;
+            b = c;
+            c = a;
+            fa = fb;
+            fb = fc;
+            fc = fa;
         }
         let tol = 2.0 * f64::EPSILON * fabs(b) + 1e-13;
         let m = 0.5 * (c - b);
@@ -84,7 +88,7 @@ pub fn brent_root<F: FnMut(f64) -> f64>(mut a: f64, mut b: f64, mut f: F) -> Opt
                 let r = fb / fc;
                 (
                     s * (2.0 * m * q1 * (q1 - r) - (b - a) * (r - 1.0)),
-                 (q1 - 1.0) * (r - 1.0) * (s - 1.0),
+                    (q1 - 1.0) * (r - 1.0) * (s - 1.0),
                 )
             };
             let (p, q) = if p > 0.0 { (p, -q) } else { (-p, q) };
@@ -101,7 +105,13 @@ pub fn brent_root<F: FnMut(f64) -> f64>(mut a: f64, mut b: f64, mut f: F) -> Opt
         }
         a = b;
         fa = fb;
-        b += if fabs(d) > tol { d } else if m > 0.0 { tol } else { -tol };
+        b += if fabs(d) > tol {
+            d
+        } else if m > 0.0 {
+            tol
+        } else {
+            -tol
+        };
         fb = f(b);
         if (fb > 0.0 && fc > 0.0) || (fb < 0.0 && fc < 0.0) {
             c = a;
@@ -114,7 +124,12 @@ pub fn brent_root<F: FnMut(f64) -> f64>(mut a: f64, mut b: f64, mut f: F) -> Opt
 }
 
 /// Recherche d'extremum (minimum ou maximum) par section dorée + interpolation parabolique (Brent)
-pub fn golden_extremum<F: FnMut(f64) -> f64>(mut a: f64, mut b: f64, find_max: bool, mut f: F) -> Option<f64> {
+pub fn golden_extremum<F: FnMut(f64) -> f64>(
+    mut a: f64,
+    mut b: f64,
+    find_max: bool,
+    mut f: F,
+) -> Option<f64> {
     let sign = if find_max { -1.0 } else { 1.0 };
     let phi = 0.6180339887498949;
     let mut x1 = b - phi * (b - a);
@@ -141,5 +156,9 @@ pub fn golden_extremum<F: FnMut(f64) -> f64>(mut a: f64, mut b: f64, find_max: b
         }
     }
     let mid = 0.5 * (a + b);
-    if f(mid).is_nan() { None } else { Some(mid) }
+    if f(mid).is_nan() {
+        None
+    } else {
+        Some(mid)
+    }
 }

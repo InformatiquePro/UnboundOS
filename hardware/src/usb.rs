@@ -19,8 +19,8 @@ unsafe impl synopsys_usb_otg::UsbPeripheral for Usb {
     fn enable() {
         let rcc = unsafe { &*stm32h725::RCC::ptr() };
         rcc.ahb1enr().modify(|_, w| w.usb1otghsen().enabled());
-        // With the internal full-speed PHY, the ULPI clock left on in sleep stops USB at every wfi.
-        rcc.ahb1lpenr().modify(|_, w| w.usb1otgulpilpen().disabled());
+        rcc.ahb1lpenr()
+            .modify(|_, w| w.usb1otgulpilpen().disabled());
         let _ = rcc.ahb1enr().read().bits();
     }
 

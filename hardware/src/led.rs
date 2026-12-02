@@ -53,6 +53,21 @@ impl Led {
     }
 
     pub fn set_color(&mut self, color: Rgb565) {
+        self.show(color, u32::from(PERIOD), u32::from(PERIOD));
+    }
+
+    pub fn blink(&mut self, color: Rgb565) {
+        let timer = unsafe { &*stm32h7::stm32h725::TIM3::ptr() };
+        timer
+            .psc()
+            .write(|w| unsafe { w.bits(ahb_frequency() / 10_000 - 1) });
+        timer.arr().write(|w| unsafe { w.bits(10_000 - 1) });
+        timer.egr().write(|w| w.ug().update());
+        self.show(color, 10_000, 5_000);
+    }
+
+    /// Lights each channel for `on` of every `period` ticks at full component.
+    fn show(&mut self, color: Rgb565, period: u32, on: u32) {
         let bits = color.into_storage();
         let timer = unsafe { &*stm32h7::stm32h725::TIM3::ptr() };
         if bits == 0 {
@@ -72,10 +87,8 @@ impl Led {
             (1, (bits >> 5) & 63, 63),
             (2, bits & 31, 31),
         ] {
-            let compare = PERIOD - component * PERIOD / maximum;
-            timer
-                .ccr(channel)
-                .write(|w| unsafe { w.bits(u32::from(compare)) });
+            let compare = period - u32::from(component) * on / maximum;
+            timer.ccr(channel).write(|w| unsafe { w.bits(compare) });
         }
         if !self.enabled {
             for (port, pin) in [(GPIOB, 4), (GPIOB, 5), (GPIOC, 8)] {

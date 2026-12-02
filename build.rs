@@ -10,8 +10,6 @@ fn main() {
     println!("cargo:rustc-link-arg=-Tlink.x");
     println!("cargo:rerun-if-changed=memory.x");
 
-    // The kernel boots an app by its header: take that address from the app's build without
-    // linking its code (the Makefile's BOOT picks the app).
     if std::env::var("CARGO_PKG_NAME").unwrap() == "librecalc-kernel" {
         let boot = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
             .join("../build/boot.sym");
@@ -20,7 +18,6 @@ fn main() {
         }
         println!("cargo:rerun-if-changed={}", boot.display());
 
-        // Apps up to the end of this firmware's bundle may run in exam mode (see process.rs).
         let apps = boot.with_file_name("apps.bin");
         let end = 0x9010_0000 + std::fs::metadata(&apps).map_or(0, |apps| apps.len());
         println!("cargo:rustc-link-arg=--defsym=__apps_end={end}");

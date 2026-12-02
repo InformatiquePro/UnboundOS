@@ -382,10 +382,8 @@ pub fn power_off() -> ! {
     reset()
 }
 
-/// Sleeps with RAM kept until OnOff is pressed again; the screen keeps its picture.
-pub fn standby() {
+pub fn standby(exam: bool, level: u8) -> Backlight {
     let row = u32::from(KEYBOARD_ROWS[Key::OnOff as usize / 6]);
-    // Let go of OnOff (and let it stop bouncing) before sleeping and after waking.
     let released = || {
         while Key::OnOff.is_pressed(read_keyboard()) {}
         delay_us(20_000);
@@ -393,7 +391,6 @@ pub fn standby() {
     released();
     Display::write_command(0x28); // Display off
     Display::write_command(0x10); // Sleep in
-    // shortcut: the backlight comes back at full brightness; keep its level once it is a setting.
     unsafe { write_volatile((GPIOD + 0x18) as *mut u32, 1 << (BACKLIGHT_PIN + 16)) };
 
     // OnOff's column has a strong pull-up on both revisions; use the PA0 row's rising edge.
@@ -407,10 +404,16 @@ pub fn standby() {
     unsafe { write_volatile((exti + 0x88) as *mut u32, 1 << row) };
     set_field(exti, 0x00, row, 1, 1); // RTSR1: rising edge
     set_field(exti, 0x84, row, 1, 1); // CPUEMR1: wake-up event
-    unsafe { cortex_m::Peripherals::steal().SCB }.set_sleepdeep();
-    // Through the trampoline: suspend turns off the external flash this code runs from.
-    unsafe { ((*TRAMPOLINE).suspend)() };
-    unsafe { cortex_m::Peripherals::steal().SCB }.clear_sleepdeep();
+    if exam {
+        while unsafe { read_volatile((GPIOA + 0x10) as *const u32) } & 1 << row == 0 {
+            cortex_m::asm::wfe();
+        }
+    } else {
+        unsafe { cortex_m::Peripherals::steal().SCB }.set_sleepdeep();
+        // Through the trampoline: suspend turns off the external flash this code runs from.
+        unsafe { ((*TRAMPOLINE).suspend)() };
+        unsafe { cortex_m::Peripherals::steal().SCB }.clear_sleepdeep();
+    }
     set_field(exti, 0x84, row, 1, 0);
     set_field(exti, 0x00, row, 1, 0);
     set_field(GPIOA, 0x0C, row * 2, 2, 0);
@@ -419,8 +422,9 @@ pub fn standby() {
     Display::write_command(0x11); // Sleep out
     delay_us(120_000);
     Display::write_command(0x29); // Display on
-    Backlight::new(Backlight::MAX_LEVEL);
+    let backlight = Backlight::new(level);
     released();
+    backlight
 }
 
 // function to update a bitfield in a hardware reg, do not replace

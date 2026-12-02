@@ -19,7 +19,7 @@ const FONTS: [(&str, &str, f32); 7] = [
 const ICON_SIZES: [f32; 3] = [16.0, 20.0, 24.0];
 /// Lucide's names and characters in assets/lucide.ttf (lucide-static 1.70.0, font/info.json).
 /// New icons go at the end: apps store an icon's number in their header.
-const ICONS: [(&str, char); 20] = [
+const ICONS: [(&str, char); 21] = [
     ("BatteryFull", '\u{e055}'),
     ("Calculator", '\u{e1bc}'),
     ("ChartColumn", '\u{e2a3}'),
@@ -40,6 +40,7 @@ const ICONS: [(&str, char); 20] = [
     ("Smile", '\u{e164}'),
     ("Trash2", '\u{e18e}'),
     ("Lock", '\u{e10b}'),
+    ("GraduationCap", '\u{e234}'),
 ];
 
 /// A `FontData` literal: `characters` at `size`, 4-bit coverage packed two pixels per byte, low

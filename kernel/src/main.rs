@@ -14,7 +14,6 @@ use n0120_hardware::{
     Console, Display, FAST_CPU_MHZ, initialize_battery, initialize_keyboard, initialize_rtc,
     initialize_system, initialize_timer,
 };
-mod exam;
 mod keyboard;
 mod memory;
 mod process;
@@ -66,16 +65,17 @@ fn main() -> ! {
     core.SCB.enable_dcache(&mut core.CPUID);
     initialize_keyboard();
     initialize_timer();
+    keyboard::set_brightness(settings::get(librecalc_abi::setting::BRIGHTNESS));
     let _ = initialize_battery();
     initialize_rtc(settings::get(librecalc_abi::setting::TIME));
     process::init();
     usb::init();
     if settings::get(librecalc_abi::setting::EXAM_MODE) == 1 {
-        exam::start(core.SYST);
+        // TIM3 blinks it by itself, so no app or standby can stop it.
+        n0120_hardware::Led::new().blink(Rgb565::YELLOW);
     }
 
     writeln!(console, "Starting home...").unwrap();
     let _ = librecalc_abi::exit(0);
     unreachable!("exit returned to the boot thread")
 }
-
