@@ -15,6 +15,8 @@ const FONTS: [(&str, &str, f32); 7] = [
     ("TitleStrong", "SemiBold", 15.0),
     ("DisplayStrong", "SemiBold", 48.0),
 ];
+/// The math characters the font has beyond Latin-1. It has no θ, Σ or Π: use ∑ and ∏.
+const EXTRA: &str = "ΔΩπ∂∅∏∑−√∞∫≈≠≤≥";
 /// Each icon comes in these sizes; graphite_ui picks by index.
 const ICON_SIZES: [f32; 3] = [16.0, 20.0, 24.0];
 /// Lucide's names and characters in assets/lucide.ttf (lucide-static 1.70.0, font/info.json).
@@ -88,14 +90,17 @@ fn main() {
         names.join(", ")
     )
     .unwrap();
-    // Printable ASCII and Latin-1; the control codes in between come out empty.
+    // Printable ASCII and Latin-1 (the control codes in between come out empty), then EXTRA.
+    writeln!(out, "const EXTRA: &str = {EXTRA:?};").unwrap();
     out += "static FONTS: [FontData; 7] = [\n";
     for (_, weight, size) in FONTS {
         let path = format!("assets/PlusJakartaSans-{weight}.ttf");
         out += &rasterize(
             &path,
             size,
-            (0x20..=0xFF).map(|code| char::from_u32(code).unwrap()),
+            (0x20..=0xFF)
+                .map(|code| char::from_u32(code).unwrap())
+                .chain(EXTRA.chars()),
         );
     }
     out += "];\n";

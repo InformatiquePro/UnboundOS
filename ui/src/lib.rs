@@ -135,13 +135,16 @@ struct FontData {
 }
 
 fn glyph(font: &FontData, character: char) -> &Glyph {
-    let index = (character as usize).wrapping_sub(0x20);
+    let index = EXTRA
+        .chars()
+        .position(|extra| extra == character)
+        .map_or((character as usize).wrapping_sub(0x20), |position| 0xE0 + position);
     font.glyphs
         .get(index)
         .unwrap_or(&font.glyphs['?' as usize - 0x20])
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Command {
     pub rect: Rect,
     pub clip: Rect,
@@ -149,7 +152,7 @@ pub struct Command {
     pub shape: Shape,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Shape {
     Fill { radius: u16, alpha: u8 },
     Outline { radius: u16, alpha: u8 },

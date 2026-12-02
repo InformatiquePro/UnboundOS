@@ -3,13 +3,17 @@
 
 extern crate alloc;
 
+mod editor;
+
 use alloc::boxed::Box;
 use alloc::string::{String as AllocString, ToString};
 use alloc::vec::Vec as AllocVec;
 use core::fmt::Write;
-use graphite_ui::{Align, Icon, Ui, color::*};
+use editor::{Editor, Item, Style};
+use alloc::vec;
+use graphite_ui::{Command, Icon, Shape, Ui, color::*};
 use heapless::{String, Vec};
-use librecalc_abi::{Key, setting};
+use librecalc_abi::{Key, Rect, setting};
 use librecalc_math::{
     self as math, AngleMode, ComplexFormat, EvalSettings, MathContext, MathErr, Scalar,
 };
@@ -40,14 +44,14 @@ enum Modal {
     ToolboxItems(usize),
     Variables,
     Inspect(usize),
-    Settings,
 }
 
 struct CalculatorApp {
-    input: String<MAX_EXPR>,
-    cursor: usize,
+    input: Editor,
     history: AllocVec<CalcEntry>,
     selected_row: Option<usize>,
+    /// Flips with each new entry, which then rises into place.
+    added: bool,
     settings: EvalSettings,
     modal: Modal,
     _arena: Box<math::Arena>,
@@ -55,7 +59,7 @@ struct CalculatorApp {
 }
 
 const TOOLBOX_CATEGORIES: [&str; 6] = [
-    "Analyse (d/dx, ∫, Σ, Π)",
+    "Analyse (d/dx, ∫, ∑, ∏)",
     "Nombres complexes",
 "Arithmétique & Dénombrement",
 "Fonctions & Logarithmes",
@@ -69,13 +73,13 @@ const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 6] = [
         ("Dérivée d/dx(f, x)", "deriv(,x)", 3),
         ("Nombre dérivé f'(a)", "deriv(,x,)", 4),
         ("Intégrale ∫(f, x, a, b)", "int(,x,,)", 5),
-        ("Somme Σ(f, n, a, b)", "sum(,n,,)", 5),
-        ("Produit Π(f, n, a, b)", "prod(,n,,)", 5),
+        ("Somme ∑(f, n, a, b)", "sum(,n,,)", 5),
+        ("Produit ∏(f, n, a, b)", "prod(,n,,)", 5),
         ("Dérivée n-ième derivn(f, x, n)", "derivn(,x,)", 4),
         ("Tangente en a : tangent(f, x, a)", "tangent(,x,)", 4),
     ],
 &[
-    ("Module |z| : abs(z)", "abs()", 1),
+    ("Module |z| : abs(z)", "|", 0),
     ("Argument arg(z)", "arg()", 1),
     ("Partie réelle Re(z)", "Re()", 1),
     ("Partie imaginaire Im(z)", "Im()", 1),
@@ -98,7 +102,7 @@ const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 6] = [
     ("Sinus hyperbolique sinh(x)", "sinh()", 1),
     ("Cosinus hyperbolique cosh(x)", "cosh()", 1),
     ("Tangente hyperbolique tanh(x)", "tanh()", 1),
-    ("Valeur absolue abs(x)", "abs()", 1),
+    ("Valeur absolue abs(x)", "|", 0),
 ],
 &[
     ("Simplifier simplify(expr)", "simplify()", 1),
@@ -154,10 +158,10 @@ impl CalculatorApp {
         let mut arena = Box::new(math::Arena::new());
         let arena_ptr: *mut math::Arena = &mut *arena;
         let mut app = Self {
-            input: String::new(),
-            cursor: 0,
+            input: Editor::default(),
             history: AllocVec::new(),
             selected_row: None,
+            added: false,
             settings: load_system_settings(),
             modal: Modal::None,
             _arena: arena,
@@ -173,71 +177,23 @@ impl CalculatorApp {
     }
 
     fn insert(&mut self, text: &str) {
-        if self.selected_row.is_some() {
-            self.selected_row = None;
-        }
-        if self.input.len() + text.len() > MAX_EXPR {
-            return;
-        }
-        let mut next = String::<MAX_EXPR>::new();
-        let _ = next.push_str(&self.input[..self.cursor]);
-        let _ = next.push_str(text);
-        let _ = next.push_str(&self.input[self.cursor..]);
-        self.input = next;
-        self.cursor += text.len();
-    }
-
-    fn backspace(&mut self) {
-        if self.selected_row.is_some() {
-            self.selected_row = None;
-            return;
-        }
-        if self.cursor == 0 {
-            return;
-        }
-        let prev = self.input[..self.cursor]
-        .char_indices()
-        .last()
-        .map(|(idx, _)| idx)
-        .unwrap_or(0);
-        let mut next = String::<MAX_EXPR>::new();
-        let _ = next.push_str(&self.input[..prev]);
-        let _ = next.push_str(&self.input[self.cursor..]);
-        self.input = next;
-        self.cursor = prev;
-    }
-
-    fn move_left(&mut self) {
-        if self.cursor > 0 {
-            self.cursor = self.input[..self.cursor]
-            .char_indices()
-            .last()
-            .map(|(idx, _)| idx)
-            .unwrap_or(0);
-        }
-    }
-
-    fn move_right(&mut self) {
-        if self.cursor < self.input.len() {
-            if let Some(ch) = self.input[self.cursor..].chars().next() {
-                self.cursor += ch.len_utf8();
-            }
+        self.selected_row = None;
+        if self.input.text().len() + text.len() <= MAX_EXPR {
+            self.input.type_str(text);
         }
     }
 
     fn execute(&mut self) {
         if let Some(idx) = self.selected_row {
             if let Some(item) = self.history.get(idx) {
-                let mut copied = String::<MAX_EXPR>::new();
-                let _ = copied.push_str(&item.expr);
-                self.input = copied;
-                self.cursor = self.input.len();
+                self.input = Editor::from(&item.expr);
                 self.selected_row = None;
             }
             return;
         }
 
-        let trimmed = self.input.trim();
+        let text = self.input.text();
+        let trimmed = text.trim();
         if trimmed.is_empty() {
             return;
         }
@@ -352,6 +308,7 @@ impl CalculatorApp {
             if self.history.len() >= MAX_HISTORY {
                 self.history.remove(0);
             }
+            self.added = !self.added;
             self.history.push(CalcEntry {
                 expr: expr_display,
                 simplified_expr: simp_str,
@@ -361,8 +318,7 @@ impl CalculatorApp {
                 scalar: final_scalar,
             });
 
-            self.input.clear();
-            self.cursor = 0;
+            self.input = Editor::default();
     }
 
     fn handle_keys(&mut self, ui: &mut Ui) {
@@ -376,9 +332,8 @@ impl CalculatorApp {
         let alpha = ui.held(Key::AlphaOn) || ui.held(Key::AlphaLock);
 
         if ui.take(Key::Back) {
-            if !self.input.is_empty() {
-                self.input.clear();
-                self.cursor = 0;
+            if !self.input.root.is_empty() {
+                self.input = Editor::default();
                 self.selected_row = None;
             } else {
                 ui.exit(0);
@@ -387,22 +342,24 @@ impl CalculatorApp {
         }
 
         if ui.take(Key::Left) {
-            if shift {
-                self.cursor = 0;
-            } else {
-                self.move_left();
+            match shift {
+                true => self.input.home(false),
+                false => self.input.left(),
             }
             return;
         }
         if ui.take(Key::Right) {
-            if shift {
-                self.cursor = self.input.len();
-            } else {
-                self.move_right();
+            match shift {
+                true => self.input.home(true),
+                false => self.input.right(),
             }
             return;
         }
+        // Up and Down move in the expression, then in the history.
         if ui.take(Key::Up) {
+            if self.selected_row.is_none() && self.input.vertical(true) {
+                return;
+            }
             if !self.history.is_empty() {
                 self.selected_row = Some(match self.selected_row {
                     None => self.history.len() - 1,
@@ -412,6 +369,9 @@ impl CalculatorApp {
             return;
         }
         if ui.take(Key::Down) {
+            if self.selected_row.is_none() {
+                self.input.vertical(false);
+            }
             if let Some(i) = self.selected_row {
                 if i + 1 < self.history.len() {
                     self.selected_row = Some(i + 1);
@@ -438,7 +398,10 @@ impl CalculatorApp {
         }
 
         if ui.take(Key::Backspace) {
-            self.backspace();
+            match self.selected_row {
+                Some(_) => self.selected_row = None,
+                None => self.input.backspace(),
+            }
             return;
         }
 
@@ -476,15 +439,19 @@ impl CalculatorApp {
                 return;
             }
             if ui.take(Key::Log) {
-                self.insert(if shift { "10^(" } else { "log(" });
+                self.insert(if shift { "10^" } else { "log(" });
                 return;
             }
             if ui.take(Key::Sqrt) {
-                self.insert(if shift { "^(1/" } else { "√(" });
+                match shift {
+                    true => self.input.node(editor::Kind::Root, 0),
+                    false => self.insert("√"),
+                }
                 return;
             }
             if ui.take(Key::Square) {
                 self.insert("^2");
+                self.input.right();
                 return;
             }
             if ui.take(Key::Exp) {
@@ -497,18 +464,18 @@ impl CalculatorApp {
                 return;
             }
             if ui.take(Key::XNT) {
-                if self.cursor > 0 && self.input.as_bytes()[self.cursor - 1] == b'x' {
-                    self.backspace();
-                    self.insert("n");
-                } else if self.cursor > 0 && self.input.as_bytes()[self.cursor - 1] == b'n' {
-                    self.backspace();
-                    self.insert("t");
-                } else {
-                    self.insert("x");
+                let next = match self.input.before() {
+                    Some('x') => "n",
+                    Some('n') => "t",
+                    _ => "x",
+                };
+                if next != "x" {
+                    self.input.backspace();
                 }
+                self.insert(next);
                 return;
             }
-            if self.input.is_empty()
+            if self.input.root.is_empty()
                 && (ui.pressed(Key::Plus)
                 || ui.pressed(Key::Minus)
                 || ui.pressed(Key::Multiplication)
@@ -574,51 +541,52 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     );
     ui.status_bar(&status);
 
-    ui.column().grow(1).padding(6, 4).gap(4).show(|ui| {
+    let theme = ui.theme;
+    let style = |text, input| Style { text, faint: theme.secondary, accent: theme.accent, input };
+    // History rows, then the input: the scroll follows the selected one.
+    if app.modal == Modal::None {
+        ui.focus = app.selected_row.unwrap_or(app.history.len());
+    }
+    ui.column().grow(1).padding(6, 4).show(|ui| {
         ui.column().scroll().grow(1).gap(4).show(|ui| {
-            if app.history.is_empty() {
-                ui.text("Calcul exact, complexes, dérivées, intégrales. [Toolbox] / [Var]");
-            }
+            ui.spacer();
+            let rise = ui.animate(if app.added { 100 } else { 0 }, 300);
+            let rise = if app.added { rise } else { 100 - rise };
             for (idx, item) in app.history.iter().enumerate() {
-                let sel = app.selected_row == Some(idx);
-                let mut line = String::<192>::new();
-                if sel {
-                    let _ = line.push_str("> ");
-                }
-                let _ = write!(line, "{}  =  {}", item.expr, item.exact);
-                if !item.is_error
-                    && !item.approx.is_empty()
-                    && item.approx.as_str() != item.exact.as_str()
-                    {
-                        let _ = write!(line, "  (≈ {})", item.approx);
-                    }
-                    ui.button(&line).on_click(|| {
-                        app.selected_row = Some(idx);
-                        app.modal = Modal::Inspect(idx);
-                    });
-            }
-        });
-
-        ui.row().gap(4).align(Align::Center).show(|ui| {
-            let mut prompt = String::<MAX_EXPR>::new();
-            let _ = prompt.push_str(&app.input[..app.cursor]);
-            let _ = prompt.push('|');
-            let _ = prompt.push_str(&app.input[app.cursor..]);
-
-            ui.column().grow(1).show(|ui| {
-                ui.text(&prompt);
-            });
-
-            ui.button(angle_str).on_click(|| {
-                app.settings.angle = match app.settings.angle {
-                    AngleMode::Rad => AngleMode::Deg,
-                    AngleMode::Deg => AngleMode::Grad,
-                    AngleMode::Grad => AngleMode::Rad,
+                let color = if app.selected_row == Some(idx) { theme.focus_text } else { theme.text };
+                let mut result = match item.is_error {
+                    true => item.exact.chars().map(Item::Char).collect(),
+                    false => editor::parse(&item.exact),
                 };
-            });
+                if !item.is_error && !item.approx.is_empty() && item.approx != item.exact {
+                    result.push(Item::Char('≈'));
+                    result.extend(editor::parse(&item.approx));
+                }
+                // A pill with the expression, and the result on the right under it.
+                let (_, top, expr, _) = editor::draw(&editor::parse(&item.expr), None, &style(color, true));
+                let (width, bottom, result, _) = editor::draw(&result, None, &style(color, false));
+                let height = top + bottom + 18;
+                let rect = Rect { x: 0, y: 0, width: 308, height };
+                let shape = Shape::Fill { radius: 10, alpha: 255 };
+                let mut shapes = vec![Command { rect, clip: rect, color: theme.surface, shape }];
+                let place = |(x, y): (i16, i16)| move |mut shape: Command| {
+                    (shape.rect.x, shape.rect.y) = (shape.rect.x + x, shape.rect.y + y);
+                    shape
+                };
+                shapes.extend(expr.into_iter().map(place((10, 8))));
+                shapes.extend(result.into_iter().map(place(((298 - width).max(10), top + 10))));
+                // The newest one grows from nothing, its bottom hidden under the input.
+                let shown = if idx + 1 == app.history.len() { height * rise / 100 } else { height };
+                ui.shapes(308, shown, shapes).focusable();
+            }
 
-            ui.button("Cfg").on_click(|| {
-                app.modal = Modal::Settings;
+            let surface = theme.surface;
+            ui.row().focusable().background(surface).radius(10).padding(10, 8).show(|ui| {
+                let (_, height, mut shapes, caret) = app.input.draw(&style(theme.text, true));
+                // Keeps the cursor in view.
+                let scroll = (caret - 284).max(0);
+                shapes.iter_mut().for_each(|shape| shape.rect.x -= scroll);
+                ui.shapes(288, height, shapes);
             });
         });
     });
@@ -647,7 +615,7 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
                     let (_, snippet, back_steps) = items[i];
                     app.insert(snippet);
                     for _ in 0..back_steps {
-                        app.move_left();
+                        app.input.left();
                     }
                 }
             });
@@ -661,26 +629,6 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
                 app.modal = Modal::None;
                 if let Some(i) = picked {
                     app.insert(names[i]);
-                }
-            });
-        }
-        Modal::Settings => {
-            let opts = [
-                "Angle : Radians (RAD)",
-                "Angle : Degrés (DEG)",
-                "Angle : Grades (GRAD)",
-                "Complexes : Cartésien (a+bi)",
-                "Complexes : Polaire (r·e^iθ)",
-            ];
-            ui.menu("Réglages Calcul", &opts).on_change(|picked| {
-                app.modal = Modal::None;
-                match picked {
-                    Some(0) => app.settings.angle = AngleMode::Rad,
-                                                        Some(1) => app.settings.angle = AngleMode::Deg,
-                                                        Some(2) => app.settings.angle = AngleMode::Grad,
-                                                        Some(3) => app.settings.complex = ComplexFormat::Cartesian,
-                                                        Some(4) => app.settings.complex = ComplexFormat::Polar,
-                                                        _ => {}
                 }
             });
         }
@@ -711,10 +659,7 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
                     app.modal = Modal::None;
                     if choice == 1 {
                         if let Some(it) = app.history.get(idx) {
-                            let mut copied = String::<MAX_EXPR>::new();
-                            let _ = copied.push_str(&it.exact);
-                            app.input = copied;
-                            app.cursor = app.input.len();
+                            app.input = Editor::from(&it.exact);
                             app.selected_row = None;
                         }
                     }

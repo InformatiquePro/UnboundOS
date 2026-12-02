@@ -72,6 +72,7 @@ enum Kind {
     Icon(Icon, i16),
     Image(&'static [u8], i16, i16),
     Spinner,
+    Shapes(Vec<Command>),
 }
 
 #[derive(Default)]
@@ -114,7 +115,7 @@ pub struct Ui {
     animating: bool,
     repaint_at: u64,
     color: u16,
-    pub(crate) focus: usize,
+    pub focus: usize,
     pub(crate) focusables: usize,
     keys: u64,
     pub(crate) held: u64,
@@ -474,6 +475,11 @@ impl Ui {
 
     pub fn image(&mut self, data: &'static [u8], width: i16, height: i16) -> Node<'_> {
         self.push(Kind::Image(data, width, height))
+    }
+
+    /// `shapes` drawn in a `width` × `height` box, from its top left corner and clipped to it.
+    pub fn shapes(&mut self, width: i16, height: i16, shapes: Vec<Command>) -> Node<'_> {
+        self.push(Kind::Shapes(shapes)).width(width).height(height)
     }
 
     pub fn spacer(&mut self) {
@@ -842,6 +848,19 @@ impl Ui {
                     );
                 }
                 self.animating = true;
+            }
+            Kind::Shapes(ref shapes) => {
+                let (left, top) = (rect.x.max(clip.x), rect.y.max(clip.y));
+                let clip = Rect {
+                    x: left,
+                    y: top,
+                    width: ((rect.x + rect.width).min(clip.x + clip.width) - left).max(0),
+                    height: ((rect.y + rect.height).min(clip.y + clip.height) - top).max(0),
+                };
+                for shape in shapes {
+                    let rect = Rect { x: rect.x + shape.rect.x, y: rect.y + shape.rect.y, ..shape.rect };
+                    self.commands.push(Command { rect, clip, ..shape.clone() });
+                }
             }
             _ => {}
         }
