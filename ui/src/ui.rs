@@ -494,6 +494,12 @@ impl Ui {
         key.is_pressed(self.keys) && (self.layer > 0 || self.behind.is_none())
     }
 
+    /// True while `key` is down, or for SHIFT and ALPHA (`ShiftOn`, `AlphaOn`, `AlphaLock`),
+    /// while they apply to the next press. `pressed` is only true for the frame of a press.
+    pub fn held(&self, key: Key) -> bool {
+        key.is_pressed(self.held)
+    }
+
     pub fn take(&mut self, key: Key) -> bool {
         let pressed = self.pressed(key);
         if pressed {

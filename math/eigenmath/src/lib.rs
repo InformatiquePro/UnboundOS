@@ -16,6 +16,7 @@
 
 extern crate alloc;
 
+mod factor;
 mod libc;
 mod syntax;
 
@@ -121,22 +122,30 @@ fn error_kind(message: &str) -> MathErr {
 /// Functions Eigenmath doesn't have (gcd, round...) fail with `UndefinedSymbol`, so the caller
 /// can use its own evaluator instead.
 pub fn eval(input: &str, out: &mut [u8]) -> Result<usize, MathErr> {
-    let result = match syntax::factor_integer(input) {
-        Some(factors) => factors,
-        None => {
-            let request = syntax::to_eigenmath(input, angle_mode())?;
-            let mut result = Err(MathErr::DomainError); // nothing to show: solve() found no root
-            for attempt in core::iter::once(request.expression).chain(request.fallbacks) {
-                match run(&attempt) {
-                    Ok(text) if text.is_empty() => {}
-                    Ok(text) => {
-                        result = Ok(text);
-                        break;
-                    }
-                    Err(err) => result = Err(err),
+    let result = if let Some(factors) = syntax::factor_integer(input) {
+        factors
+    } else if let Some((polynomial, x)) = syntax::factor_call(input)? {
+        factor_polynomial(&polynomial, &x)?
+    } else {
+        let request = syntax::to_eigenmath(input, angle_mode())?;
+        let mut result = Err(MathErr::DomainError); // nothing to show: solve() found no root
+        for attempt in core::iter::once(request.expression).chain(request.fallbacks) {
+            match run(&attempt) {
+                Ok(text) if text.is_empty() => {}
+                Ok(text) => {
+                    result = Ok(text);
+                    break;
                 }
+                Err(err) => result = Err(err),
             }
-            from_eigenmath(&result?)
+        }
+        let result = result?;
+        if !request.unknowns.is_empty() {
+            syntax::from_eigenmath_system(&result, &request.unknowns)?
+        } else if request.list {
+            syntax::from_eigenmath_list(&result)
+        } else {
+            from_eigenmath(&result)
         }
     };
     let bytes = result.as_bytes();
@@ -145,6 +154,20 @@ pub fn eval(input: &str, out: &mut [u8]) -> Result<usize, MathErr> {
     }
     out[..bytes.len()].copy_from_slice(bytes);
     Ok(bytes.len())
+}
+
+/// factor(p, x) for a polynomial `p` (Eigenmath's syntax) with rational coefficients.
+fn factor_polynomial(polynomial: &str, x: &str) -> Result<String, MathErr> {
+    let coefficients = run(&factor::coefficients_script(polynomial, x))?;
+    let mut coefficients =
+        factor::parse_ratios(&coefficients).ok_or(MathErr::DomainError)?; // not rational
+    // The last one is the derivative of order MAX_DEGREE + 1: not 0 if the degree is higher,
+    // or p isn't a polynomial.
+    if coefficients.pop() != Some((0, 1)) {
+        return Err(MathErr::DomainError);
+    }
+    let roots = factor::parse_ratios(&run(&factor::roots_script(x))?).ok_or(MathErr::DomainError)?;
+    factor::factor(&coefficients, &roots, x).ok_or(MathErr::Overflow)
 }
 
 /// Stores `value` (Calcul's syntax, a result of `eval` for example) in the variable `name`,

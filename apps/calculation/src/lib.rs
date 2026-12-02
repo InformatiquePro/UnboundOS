@@ -54,21 +54,25 @@ struct CalculatorApp {
     math_ctx: MathContext,
 }
 
-const TOOLBOX_CATEGORIES: [&str; 5] = [
+const TOOLBOX_CATEGORIES: [&str; 6] = [
     "Analyse (d/dx, ∫, Σ, Π)",
     "Nombres complexes",
 "Arithmétique & Dénombrement",
 "Fonctions & Logarithmes",
 "Calcul formel (CAS)",
+"Matrices & vecteurs",
 ];
 
-const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 5] = [
+/// Label, text inserted, and how many characters the cursor goes back by after it.
+const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 6] = [
     &[
         ("Dérivée d/dx(f, x)", "deriv(,x)", 3),
         ("Nombre dérivé f'(a)", "deriv(,x,)", 4),
         ("Intégrale ∫(f, x, a, b)", "int(,x,,)", 5),
         ("Somme Σ(f, n, a, b)", "sum(,n,,)", 5),
         ("Produit Π(f, n, a, b)", "prod(,n,,)", 5),
+        ("Dérivée n-ième derivn(f, x, n)", "derivn(,x,)", 4),
+        ("Tangente en a : tangent(f, x, a)", "tangent(,x,)", 4),
     ],
 &[
     ("Module |z| : abs(z)", "abs()", 1),
@@ -76,6 +80,8 @@ const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 5] = [
     ("Partie réelle Re(z)", "Re()", 1),
     ("Partie imaginaire Im(z)", "Im()", 1),
     ("Conjugué conj(z)", "conj()", 1),
+    ("Forme exponentielle polar(z)", "polar()", 1),
+    ("Forme algébrique rect(z)", "rect()", 1),
 ],
 &[
     ("PGCD(a, b)", "gcd(,)", 2),
@@ -101,6 +107,22 @@ const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 5] = [
     ("Résoudre solve(eq, x)", "solve(,x)", 3),
     ("Primitive int(f, x)", "int(,x)", 3),
     ("Taylor taylor(f, x, n)", "taylor(,x,)", 4),
+    ("Système solve(éq1, éq2, x, y)", "solve(,,x,y)", 6),
+    ("Même dénominateur rationalize()", "rationalize()", 1),
+    ("Numérateur numerator(f)", "numerator()", 1),
+    ("Dénominateur denominator(f)", "denominator()", 1),
+],
+&[
+    ("Matrice 2x2 [[a,b],[c,d]]", "[[,],[,]]", 7),
+    ("Matrice 3x3", "[[,,],[,,],[,,]]", 14),
+    ("Vecteur [a,b,c]", "[,,]", 3),
+    ("Déterminant det(M)", "det()", 1),
+    ("Inverse inv(M)", "inv()", 1),
+    ("Transposée transpose(M)", "transpose()", 1),
+    ("Produit matriciel dot(A, B)", "dot(,)", 2),
+    ("Produit vectoriel cross(u, v)", "cross(,)", 2),
+    ("Trace trace(M)", "trace()", 1),
+    ("Comatrice transposée adj(M)", "adj()", 1),
 ],
 ];
 
@@ -301,8 +323,9 @@ impl CalculatorApp {
                     exact_str.clear();
                     exact_str.push_str(cas);
                     is_error = false;
-                    if librecalc_eigenmath::has_variables(cas) {
-                        approx_str.clear(); // the native evaluator took x as 0
+                    // The native evaluator took x as 0, and has no matrices.
+                    if librecalc_eigenmath::has_variables(cas) || cas.contains('[') {
+                        approx_str.clear();
                     }
                 }
             }
@@ -347,9 +370,10 @@ impl CalculatorApp {
             return;
         }
 
-        let shift = ui.pressed(Key::ShiftOn) || ui.pressed(Key::Shift);
-        let alpha =
-        ui.pressed(Key::AlphaOn) || ui.pressed(Key::AlphaLock) || ui.pressed(Key::Alpha);
+        // The modifiers are held from their press to the next one: they are never `pressed`
+        // together with the key they modify.
+        let shift = ui.held(Key::ShiftOn);
+        let alpha = ui.held(Key::AlphaOn) || ui.held(Key::AlphaLock);
 
         if ui.take(Key::Back) {
             if !self.input.is_empty() {
@@ -468,7 +492,8 @@ impl CalculatorApp {
                 return;
             }
             if ui.take(Key::Pi) {
-                self.insert("π");
+                // SHIFT gives =, for solve().
+                self.insert(if shift { "=" } else { "π" });
                 return;
             }
             if ui.take(Key::XNT) {
@@ -523,9 +548,9 @@ fn main() -> u32 {
 fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     app.handle_keys(ui);
 
-    let shift = ui.pressed(Key::ShiftOn) || ui.pressed(Key::Shift);
-    let alpha_lock = ui.pressed(Key::AlphaLock);
-    let alpha_on = ui.pressed(Key::AlphaOn) || ui.pressed(Key::Alpha);
+    let shift = ui.held(Key::ShiftOn);
+    let alpha_lock = ui.held(Key::AlphaLock);
+    let alpha_on = ui.held(Key::AlphaOn);
 
     let mut status = String::<40>::new();
     let angle_str = match app.settings.angle {
@@ -611,7 +636,7 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
         }
         Modal::ToolboxItems(cat) => {
             let items = TOOLBOX_CAT_ITEMS[cat];
-            let mut labels = Vec::<&str, 8>::new();
+            let mut labels = Vec::<&str, 12>::new();
             for &(lbl, _, _) in items {
                 let _ = labels.push(lbl);
             }
