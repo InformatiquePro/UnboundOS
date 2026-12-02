@@ -6,6 +6,8 @@ pub use status::Error;
 
 pub mod app;
 pub use app::{AppAllocator, AppHeader};
+mod lang;
+pub use lang::Lang;
 pub mod syscalls;
 pub use syscalls::{CHARACTERS, Key, Rect};
 pub const SCREEN_COPY: usize = 0x2400_1000;
@@ -30,7 +32,7 @@ pub mod setting {
     pub const COMPLEX_FORMAT: u32 = 5;
     /// 0 = Grand, 1 = Petit
     pub const PYTHON_FONT: u32 = 6;
-    /// 0 = Français, 1 = English
+    /// A [`crate::Lang`]: 0 = Français, 1 = English, 2 = Nederlands. English until one is picked.
     pub const LANGUAGE: u32 = 7;
     /// Luminosité (1..=15, 0 = défaut 8)
     pub const BRIGHTNESS: u32 = 8;

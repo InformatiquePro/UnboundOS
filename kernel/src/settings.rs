@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use librecalc_abi::{Error, SETTINGS as LOG, setting};
+use librecalc_abi::{Error, Lang, SETTINGS as LOG, setting};
 use n0120_hardware::TRAMPOLINE;
 
 const LOG_SIZE: u32 = 0x1_0000;
@@ -16,7 +16,15 @@ pub fn get(key: u32) -> u32 {
     records()
         .filter(|[saved, _]| *saved == key)
         .last()
-        .map_or(0, |[_, value]| value)
+        .map_or(default(key), |[_, value]| value)
+}
+
+/// The value of a setting that was never saved.
+fn default(key: u32) -> u32 {
+    match key {
+        setting::LANGUAGE => Lang::En as u32,
+        _ => 0,
+    }
 }
 
 pub fn set(key: u32, value: u32) -> Result<(), Error> {

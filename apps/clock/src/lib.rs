@@ -3,11 +3,13 @@
 
 extern crate alloc;
 
+mod strings;
+
 use alloc::format;
 use graphite_ui::{Align, Font};
 use librecalc_abi::Key;
 
-librecalc_abi::app!("Horloge", main, 1, EXAM);
+librecalc_abi::app!(strings::APP_NAMES, main, 1, EXAM);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -22,6 +24,7 @@ fn main() -> u32 {
     let mut accumulated_us: u64 = 0;
 
     graphite_ui::run(|ui| {
+        let s = strings::get();
         // Quitte complètement l'application avec exit(0) sur la touche Home
         if ui.take(Key::Back) {
             let _ = librecalc_abi::exit(0);
@@ -61,8 +64,8 @@ fn main() -> u32 {
         }
 
         let title = match tab {
-            Tab::Clock => "Horloge",
-            Tab::Stopwatch => "Chronomètre",
+            Tab::Clock => s.clock,
+            Tab::Stopwatch => s.stopwatch,
         };
         ui.status_bar(title);
 
@@ -88,7 +91,7 @@ fn main() -> u32 {
             .padding(10, 4)
             .align(Align::Center)
             .show(|ui| {
-                ui.text("Horloge").font(Font::SmallStrong).color(c_fg);
+                ui.text(s.clock).font(Font::SmallStrong).color(c_fg);
             });
 
             let (s_bg, s_fg) = if tab == Tab::Stopwatch {
@@ -102,7 +105,7 @@ fn main() -> u32 {
             .padding(10, 4)
             .align(Align::Center)
             .show(|ui| {
-                ui.text("Chronomètre").font(Font::SmallStrong).color(s_fg);
+                ui.text(s.stopwatch).font(Font::SmallStrong).color(s_fg);
             });
         });
 
@@ -143,11 +146,11 @@ fn main() -> u32 {
 
                     ui.column().height(10).show(|_| {});
                     let state_label = if running {
-                        "En cours..."
+                        s.running
                     } else if total_us > 0 {
-                        "En pause"
+                        s.paused
                     } else {
-                        "Prêt"
+                        s.ready
                     };
                     ui.text(state_label).font(Font::SmallStrong).color(secondary);
                 }

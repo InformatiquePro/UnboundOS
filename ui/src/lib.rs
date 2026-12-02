@@ -6,6 +6,7 @@ extern crate alloc;
 use alloc::string::String;
 use librecalc_abi::{CHARACTERS, Rect};
 
+mod strings;
 mod ui;
 mod widgets;
 pub use ui::{Align, Response, Theme, Ui, run};

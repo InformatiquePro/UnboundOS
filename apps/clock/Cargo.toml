@@ -9,3 +9,7 @@ crate-type = ["staticlib"]
 [dependencies]
 graphite-ui = { path = "../../ui" }
 librecalc-abi = { path = "../../kernel/abi" }
+
+# Turns languages/*.json into Rust (see tools/i18n.rs).
+[build-dependencies]
+serde_json.workspace = true

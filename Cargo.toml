@@ -4,6 +4,7 @@ members = [
     "apps/elements",
     "apps/clock",
     "apps/hello",
+    "apps/redox",
     "apps/settings",
     "apps/home",
     "bootloader",
@@ -33,6 +34,7 @@ graphite-ui = { path = "ui" }
 n0120-hardware = { path = "hardware" }
 librecalc-abi = { path = "kernel/abi" }
 rlsf = "=0.2.3"
+serde_json = "=1.0.145"
 stm32h7 = { version = "=0.16.0", default-features = false, features = ["critical-section", "rt", "stm32h725"] }
 synopsys-usb-otg = { version = "=0.5.0", features = ["hs"] }
 usb-device = "=0.3.2"
