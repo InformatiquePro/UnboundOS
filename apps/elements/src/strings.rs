@@ -6,7 +6,7 @@ include!(concat!(env!("OUT_DIR"), "/strings.rs"));
 
 impl Strings {
     pub fn name(&self, element: &Element) -> &'static str {
-        self.names[usize::from(element.z) - 1]
+        crate::chemistry::get().element_names[usize::from(element.z) - 1]
     }
 
     pub fn family(&self, family: Family) -> &'static str {

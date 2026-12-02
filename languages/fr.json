@@ -116,17 +116,8 @@
       "Arguments invalides"
     ]
   },
-  "clock": {
-    "app_name": "Horloge",
-    "clock": "Horloge",
-    "stopwatch": "Chronomètre",
-    "running": "En cours...",
-    "paused": "En pause",
-    "ready": "Prêt"
-  },
-  "elements": {
-    "app_name": "Elements",
-    "names": [
+  "chemistry": {
+    "element_names": [
       "Hydrogene",
       "Helium",
       "Lithium",
@@ -245,7 +236,18 @@
       "Livermorium",
       "Tennesse",
       "Oganesson"
-    ],
+    ]
+  },
+  "clock": {
+    "app_name": "Horloge",
+    "clock": "Horloge",
+    "stopwatch": "Chronomètre",
+    "running": "En cours...",
+    "paused": "En pause",
+    "ready": "Prêt"
+  },
+  "elements": {
+    "app_name": "Elements",
     "families": [
       "Non-metaux",
       "Gaz nobles",
@@ -279,6 +281,34 @@
     "ionisation": "Ei (Ionisation)",
     "conditions": "Valeurs donnees pour T = 0 °C et P = 1 atm",
     "conditions_note": "(masse volumique et pression pour temperature ambiante)."
+  },
+  "redox": {
+    "app_name": "Redox",
+    "input_placeholder": "Ex: MnO4- + Fe2+ -> Mn2+ + Fe3+",
+    "insert": "Inserer espece / element",
+    "pairs": "Couples Ox / Red",
+    "half_equations": "Demi-equations",
+    "spectators": "Especes spectatrices",
+    "none": "Aucune",
+    "hint_toolbox": "Ions / Elements",
+    "hint_back": "Quitter",
+    "toolbox_title": "Toolbox chimique",
+    "all_elements": "Tous les elements (118)",
+    "elements_title": "Elements chimiques (118)",
+    "search": "Rechercher (ex: Cu, Fer...)",
+    "ion_title": "Charge / Electrons echanges",
+    "neutral": "Atome neutre (direct)",
+    "cation": "Perte de {n} e- (cation)",
+    "anion": "Gain de {n} e- (anion)",
+    "electrons": "Electrons",
+    "insert_equation": "Inserer dans l'equation",
+    "missing_arrow": "Manque '->' ou '='",
+    "empty_sides": "Reactifs ou produits vides",
+    "no_pair": "Aucun couple Ox/Red detecte",
+    "empty_species": "Espece vide",
+    "invalid_formula": "Formule invalide",
+    "unclosed": "Parenthese non fermee",
+    "unknown_symbol": "Symbole inconnu"
   },
   "settings": {
     "app_name": "Paramètres",

@@ -1,3 +1,4 @@
+use crate::strings;
 use alloc::{format, string::String, vec, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,13 +41,13 @@ pub fn analyze_equation(input: &str) -> Result<AnalysisResult, &'static str> {
     } else if let Some(pos) = input.find('=') {
         (&input[..pos], &input[pos + 1..])
     } else {
-        return Err("Manque '->' ou '='");
+        return Err(strings::get().missing_arrow);
     };
 
     let mut lhs = parse_side(lhs_str)?;
     let mut rhs = parse_side(rhs_str)?;
     if lhs.is_empty() || rhs.is_empty() {
-        return Err("Reactifs ou produits vides");
+        return Err(strings::get().empty_sides);
     }
 
     // 1. Detection des especes spectatrices
@@ -104,7 +105,7 @@ pub fn analyze_equation(input: &str) -> Result<AnalysisResult, &'static str> {
     }
 
     if pairs.is_empty() {
-        return Err("Aucun couple Ox/Red detecte");
+        return Err(strings::get().no_pair);
     }
 
     Ok(AnalysisResult { pairs, spectators })
@@ -253,14 +254,14 @@ fn parse_species(raw: &str) -> Result<Species, &'static str> {
 
     let body = &s[idx..];
     if body.is_empty() {
-        return Err("Espece vide");
+        return Err(strings::get().empty_species);
     }
 
     // Extraction de la charge en fin de formule (ex: ^2+, 2+, +, 2-, -)
     let (formula_part, charge) = extract_charge(body);
     let atoms = parse_atoms(formula_part)?;
     if atoms.is_empty() {
-        return Err("Formule invalide");
+        return Err(strings::get().invalid_formula);
     }
 
     Ok(Species {
@@ -327,7 +328,7 @@ fn parse_atoms(formula: &str) -> Result<Vec<(String, u32)>, &'static str> {
                 i += 1;
             }
             if depth != 0 {
-                return Err("Parenthese non fermee");
+                return Err(strings::get().unclosed);
             }
             let inner = &formula[start..i - 1];
             let mut mult = 0u32;
@@ -353,7 +354,7 @@ fn parse_atoms(formula: &str) -> Result<Vec<(String, u32)>, &'static str> {
             }
             add_atom(&mut atoms, sym, cnt.max(1));
         } else {
-            return Err("Symbole inconnu");
+            return Err(strings::get().unknown_symbol);
         }
     }
     Ok(atoms)

@@ -3,9 +3,10 @@
 Every piece of text LibreCalc shows is in this folder, one file per language.
 
 Each file has one section per app (`calculation`, `clock`, `elements`, `home`,
-`settings`), plus `ui` for the dialogs the system shows on its own, such as when
-an app crashes. Each app section starts with `app_name`, the app's name on the
-home screen.
+`redox`, `settings`), plus two shared ones: `ui`, for the dialogs the system
+shows on its own (such as when an app crashes), and `chemistry`, for the element
+names that Elements and Redox both use. Each app section starts with
+`app_name`, the app's name on the home screen.
 
 ## Translating
 
@@ -25,12 +26,13 @@ Edit the values, never the keys:
   have one entry per toolbox item, in the same order as English, because each
   entry matches the code that item inserts. A list of the wrong length stops the
   build with an error that says which list.
-- **`{app}`** in the `ui` texts is replaced by the app's name. Put it where your
-  language needs it: `"Impossible d'ouvrir {app}"`.
+- **`{app}`** in the `ui` texts is replaced by the app's name, and **`{n}`** in
+  Redox's `cation` and `anion` by a number of electrons. Put them where your
+  language needs them: `"Impossible d'ouvrir {app}"`.
 - **Characters:** the calculator's font has Latin-1 (U+0020–U+00FF), so
   accents such as é, ë, ï, ç and ß work. Other characters show as `?`.
 - **Space:** the screen is 320 pixels wide. After changing text, run
-  `make visual-test` and look at the frames in `build/visual/language-*`
+  `make visual-test` and look at the frames in `build/visual/language-*` and `build/visual/redox*`
   (see `AGENTS.md`).
 
 ## Adding a language

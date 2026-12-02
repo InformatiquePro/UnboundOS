@@ -7,6 +7,8 @@
 // ```
 //
 // and in the crate: `mod strings { include!(concat!(env!("OUT_DIR"), "/strings.rs")); }`.
+// A section several crates share (`chemistry`) goes in a file of its own, with
+// `generate_strings_as("chemistry", "chemistry.rs")`.
 //
 // That gives a `Strings` struct with one field per key, a `const` per language (`FR`, `EN`...),
 // `STRINGS` (one per `librecalc_abi::Lang`), `get()` for the current language's, and, if the
@@ -23,6 +25,11 @@ const REFERENCE: &str = "en";
 
 #[allow(dead_code)]
 fn generate_strings(section: &str) {
+    generate_strings_as(section, "strings.rs");
+}
+
+#[allow(dead_code)]
+fn generate_strings_as(section: &str, file: &str) {
     use serde_json::Value;
 
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -156,6 +163,6 @@ fn generate_strings(section: &str) {
         );
     }
 
-    let path = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("strings.rs");
+    let path = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(file);
     std::fs::write(&path, out).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 }

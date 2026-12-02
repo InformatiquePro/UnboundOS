@@ -4,7 +4,9 @@
 extern crate alloc;
 
 mod chem;
+mod chemistry;
 mod elements;
+mod strings;
 
 use alloc::{format, string::String, vec::Vec};
 use chem::{AnalysisResult, analyze_equation};
@@ -12,7 +14,7 @@ use elements::{ELEMENTS, matches_query};
 use graphite_ui::{Align, Font, Icon, Ui, color::*};
 use librecalc_abi::Key;
 
-librecalc_abi::app!("Redox", main, graphite_ui::app_icon(Icon::Sigma, SKY_500));
+librecalc_abi::app!(strings::APP_NAMES, main, graphite_ui::app_icon(Icon::Sigma, SKY_500));
 
 const FREQUENT_ITEMS: [&str; 16] = [
     "-> ",
@@ -83,11 +85,12 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         }
     }
 
+    let s = strings::get();
     let accent = ui.theme.accent;
     let secondary = ui.theme.secondary;
     let surface = ui.theme.surface;
 
-    ui.status_bar("Redox");
+    ui.status_bar(s.app_name);
 
     ui.column()
     .scroll()
@@ -96,14 +99,14 @@ fn render_app(ui: &mut Ui, state: &mut State) {
     .gap(8)
     .show(|ui| {
         // 1. Champ de saisie natif
-        ui.text_field("Ex: MnO4- + Fe2+ -> Mn2+ + Fe3+", &state.equation)
+        ui.text_field(s.input_placeholder, &state.equation)
         .on_change(|next| {
             state.equation = smart_chem_format(&state.equation, next);
             state.result = analyze_equation(&state.equation);
         });
 
         // 2. Bouton rapide Toolbox
-        ui.list_row(Icon::Pencil, "Inserer espece / element", "Toolbox")
+        ui.list_row(Icon::Pencil, s.insert, "Toolbox")
         .on_click(|| {
             state.modal = Modal::Frequent;
             ui.set_focus(0);
@@ -112,7 +115,7 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         // 3. Affichage des resultats
         match &state.result {
             Ok(res) => {
-                section_card(ui, "Couples Ox / Red", accent, |ui| {
+                section_card(ui, s.pairs, accent, |ui| {
                     for p in &res.pairs {
                         ui.row().gap(6).align(Align::Center).show(|ui| {
                             ui.text(&p.ox).font(Font::BodyStrong).color(accent);
@@ -122,15 +125,15 @@ fn render_app(ui: &mut Ui, state: &mut State) {
                     }
                 });
 
-                section_card(ui, "Demi-equations", EMERALD_600, |ui| {
+                section_card(ui, s.half_equations, EMERALD_600, |ui| {
                     for p in &res.pairs {
                         ui.text(&p.equation).font(Font::SmallStrong);
                     }
                 });
 
-                section_card(ui, "Especes spectatrices", AMBER_600, |ui| {
+                section_card(ui, s.spectators, AMBER_600, |ui| {
                     if res.spectators.is_empty() {
-                        ui.text("Aucune").font(Font::Small).color(secondary);
+                        ui.text(s.none).font(Font::Small).color(secondary);
                     } else {
                         let joined = res.spectators.join(", ");
                         ui.text(&joined).font(Font::BodyStrong);
@@ -152,7 +155,7 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         }
     });
 
-    ui.hints(&[("Toolbox", "Ions / Elements"), ("Back", "Quitter")]);
+    ui.hints(&[("Toolbox", s.hint_toolbox), ("Back", s.hint_back)]);
 
     render_modals(ui, state);
 }
@@ -171,6 +174,7 @@ fn section_card(ui: &mut Ui, title: &str, badge_color: u16, content: impl FnOnce
 }
 
 fn render_modals(ui: &mut Ui, state: &mut State) {
+    let s = strings::get();
     let surface = ui.theme.surface;
     let track = ui.theme.track;
     let secondary = ui.theme.secondary;
@@ -192,10 +196,10 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
             .gap(6)
             .show(|ui| {
                 ui.theme.surface = track;
-                ui.text("Toolbox chimique").font(Font::TitleStrong);
+                ui.text(s.toolbox_title).font(Font::TitleStrong);
 
                 ui.column().height(145).scroll().gap(4).show(|ui| {
-                    ui.list_row(Icon::Folder, "Tous les elements (118)", "")
+                    ui.list_row(Icon::Folder, s.all_elements, "")
                     .on_click(|| open_elements = true);
 
                     for &item in &FREQUENT_ITEMS {
@@ -235,9 +239,9 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
             .gap(6)
             .show(|ui| {
                 ui.theme.surface = track;
-                ui.text("Elements chimiques (118)").font(Font::TitleStrong);
+                ui.text(s.elements_title).font(Font::TitleStrong);
 
-                ui.text_field("Rechercher (ex: Cu, Fer...)", query)
+                ui.text_field(s.search, query)
                 .on_change(|q| *query = q);
 
                 let filtered: Vec<_> = ELEMENTS
@@ -247,7 +251,7 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
 
                 ui.column().height(115).scroll().gap(4).show(|ui| {
                     for el in filtered.iter().take(25) {
-                        let label = format!("{} - {}", el.symbol, el.name);
+                        let label = format!("{} - {}", el.symbol, el.name());
                         let z_str = format!("Z={}", el.z);
                         ui.list_row(Icon::ChevronRight, &label, &z_str)
                         .on_click(|| chosen_symbol = Some(el.symbol));
@@ -283,7 +287,7 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
             .gap(8)
             .show(|ui| {
                 ui.theme.surface = track;
-                ui.text("Charge / Electrons echanges").font(Font::TitleStrong);
+                ui.text(s.ion_title).font(Font::TitleStrong);
 
                 let preview = format_ion(sym, *delta_e);
                 ui.row().align(Align::Center).show(|ui| {
@@ -293,17 +297,17 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
                 });
 
                 let desc = match *delta_e {
-                    0 => String::from("Atome neutre (direct)"),
-                  n if n > 0 => format!("Perte de {} e- (cation)", n),
-                  n => format!("Gain de {} e- (anion)", -n),
+                    0 => String::from(s.neutral),
+                    n if n > 0 => s.cation.replace("{n}", &format!("{n}")),
+                    n => s.anion.replace("{n}", &format!("{}", -n)),
                 };
                 ui.text(&desc).font(Font::Small).color(secondary);
 
                 let slider_val = (*delta_e + 4) as i16;
-                ui.slider("Electrons", slider_val, 11)
+                ui.slider(s.electrons, slider_val, 11)
                 .on_change(|v| *delta_e = (v - 4) as i8);
 
-                ui.button("Inserer dans l'equation")
+                ui.button(s.insert_equation)
                 .on_click(|| confirm = true);
 
                 back_to_elements = ui.take(Key::Back);

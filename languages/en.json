@@ -116,17 +116,8 @@
       "Invalid arguments"
     ]
   },
-  "clock": {
-    "app_name": "Clock",
-    "clock": "Clock",
-    "stopwatch": "Stopwatch",
-    "running": "Running...",
-    "paused": "Paused",
-    "ready": "Ready"
-  },
-  "elements": {
-    "app_name": "Elements",
-    "names": [
+  "chemistry": {
+    "element_names": [
       "Hydrogen",
       "Helium",
       "Lithium",
@@ -245,7 +236,18 @@
       "Livermorium",
       "Tennessine",
       "Oganesson"
-    ],
+    ]
+  },
+  "clock": {
+    "app_name": "Clock",
+    "clock": "Clock",
+    "stopwatch": "Stopwatch",
+    "running": "Running...",
+    "paused": "Paused",
+    "ready": "Ready"
+  },
+  "elements": {
+    "app_name": "Elements",
     "families": [
       "Nonmetals",
       "Noble gases",
@@ -279,6 +281,34 @@
     "ionisation": "Ei (Ionisation energy)",
     "conditions": "Values given for T = 0 °C and P = 1 atm",
     "conditions_note": "(density and pressure at room temperature)."
+  },
+  "redox": {
+    "app_name": "Redox",
+    "input_placeholder": "E.g. MnO4- + Fe2+ -> Mn2+ + Fe3+",
+    "insert": "Insert species / element",
+    "pairs": "Redox pairs (Ox / Red)",
+    "half_equations": "Half-equations",
+    "spectators": "Spectator species",
+    "none": "None",
+    "hint_toolbox": "Ions / Elements",
+    "hint_back": "Quit",
+    "toolbox_title": "Chemistry toolbox",
+    "all_elements": "All elements (118)",
+    "elements_title": "Chemical elements (118)",
+    "search": "Search (e.g. Cu, Iron...)",
+    "ion_title": "Charge / Electrons exchanged",
+    "neutral": "Neutral atom (as is)",
+    "cation": "Loses {n} e- (cation)",
+    "anion": "Gains {n} e- (anion)",
+    "electrons": "Electrons",
+    "insert_equation": "Insert into equation",
+    "missing_arrow": "Missing '->' or '='",
+    "empty_sides": "No reactants or products",
+    "no_pair": "No Ox/Red pair found",
+    "empty_species": "Empty species",
+    "invalid_formula": "Invalid formula",
+    "unclosed": "Unclosed parenthesis",
+    "unknown_symbol": "Unknown symbol"
   },
   "settings": {
     "app_name": "Settings",
