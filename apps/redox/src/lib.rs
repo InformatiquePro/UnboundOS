@@ -10,7 +10,7 @@ use alloc::{format, string::String, vec::Vec};
 use chem::{AnalysisResult, analyze_equation};
 use elements::{ELEMENTS, matches_query};
 use graphite_ui::{Align, Font, Icon, Ui, color::*};
-use librecalc_abi::Key;
+use librecalc_abi::{Key, setting};
 
 librecalc_abi::app!("Redox", main, graphite_ui::app_icon(Icon::Sigma, SKY_500));
 
@@ -46,6 +46,10 @@ struct State {
     modal: Modal,
 }
 
+fn tr<'a>(en: bool, fr: &'a str, eng: &'a str) -> &'a str {
+    if en { eng } else { fr }
+}
+
 fn main() -> u32 {
     let initial = String::from("MnO4- + Fe2+ -> Mn2+ + Fe3+");
     let mut state = State {
@@ -57,6 +61,8 @@ fn main() -> u32 {
 }
 
 fn render_app(ui: &mut Ui, state: &mut State) {
+    let en = librecalc_abi::setting(setting::LANGUAGE) == Ok(1);
+
     if matches!(state.modal, Modal::None) && ui.pressed(Key::Back) {
         ui.exit(0);
     }
@@ -66,7 +72,6 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         ui.set_focus(0);
     }
 
-    // Raccourcis clavier directs pour les symboles chimiques
     if matches!(state.modal, Modal::None) {
         if ui.take(Key::Plus) {
             state.equation.push('+');
@@ -103,42 +108,65 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         });
 
         // 2. Bouton rapide Toolbox
-        ui.list_row(Icon::Pencil, "Inserer espece / element", "Toolbox")
+        ui.list_row(
+            Icon::Pencil,
+            tr(en, "Inserer espece / element", "Insert species / element"),
+                    "Toolbox",
+        )
         .on_click(|| {
             state.modal = Modal::Frequent;
             ui.set_focus(0);
         });
 
-        // 3. Affichage des resultats
+        // 3. Affichage des resultats (cartes focusables pour permettre le defilement)
         match &state.result {
             Ok(res) => {
-                section_card(ui, "Couples Ox / Red", accent, |ui| {
-                    for p in &res.pairs {
-                        ui.row().gap(6).align(Align::Center).show(|ui| {
-                            ui.text(&p.ox).font(Font::BodyStrong).color(accent);
-                            ui.text("/").color(secondary);
-                            ui.text(&p.red).font(Font::BodyStrong);
-                        });
-                    }
-                });
+                section_card(
+                    ui,
+                    tr(en, "Couples Ox / Red", "Redox pairs (Ox / Red)"),
+                             accent,
+                             |ui| {
+                                 for p in &res.pairs {
+                                     ui.row().gap(6).align(Align::Center).show(|ui| {
+                                         ui.text(&p.ox).font(Font::BodyStrong).color(accent);
+                                         ui.text("/").color(secondary);
+                                         ui.text(&p.red).font(Font::BodyStrong);
+                                     });
+                                 }
+                             },
+                );
 
-                section_card(ui, "Demi-equations", EMERALD_600, |ui| {
-                    for p in &res.pairs {
-                        ui.text(&p.equation).font(Font::SmallStrong);
-                    }
-                });
+                section_card(
+                    ui,
+                    tr(en, "Demi-equations", "Half-equations"),
+                             EMERALD_600,
+                             |ui| {
+                                 for p in &res.pairs {
+                                     ui.text(&p.equation).font(Font::SmallStrong);
+                                 }
+                             },
+                );
 
-                section_card(ui, "Especes spectatrices", AMBER_600, |ui| {
-                    if res.spectators.is_empty() {
-                        ui.text("Aucune").font(Font::Small).color(secondary);
-                    } else {
-                        let joined = res.spectators.join(", ");
-                        ui.text(&joined).font(Font::BodyStrong);
-                    }
-                });
+                section_card(
+                    ui,
+                    tr(en, "Especes spectatrices", "Spectator species"),
+                             AMBER_600,
+                             |ui| {
+                                 if res.spectators.is_empty() {
+                                     ui.text(tr(en, "Aucune", "None"))
+                                     .font(Font::Small)
+                                     .color(secondary);
+                                 } else {
+                                     let joined = res.spectators.join(", ");
+                                     ui.text(&joined).font(Font::BodyStrong);
+                                 }
+                             },
+                );
             }
             Err(err) => {
+                let msg = translate_error(en, err);
                 ui.row()
+                .focusable()
                 .background(surface)
                 .radius(10)
                 .padding(10, 8)
@@ -146,20 +174,24 @@ fn render_app(ui: &mut Ui, state: &mut State) {
                 .align(Align::Center)
                 .show(|ui| {
                     ui.icon(Icon::CircleDashed).size(16).color(AMBER_600);
-                    ui.text(err).font(Font::Small).color(secondary);
+                    ui.text(msg).font(Font::Small).color(secondary);
                 });
             }
         }
     });
 
-    ui.hints(&[("Toolbox", "Ions / Elements"), ("Back", "Quitter")]);
+    ui.hints(&[
+        ("Toolbox", tr(en, "Ions / Elements", "Ions / Elements")),
+             ("Back", tr(en, "Quitter", "Exit")),
+    ]);
 
-    render_modals(ui, state);
+    render_modals(ui, state, en);
 }
 
 fn section_card(ui: &mut Ui, title: &str, badge_color: u16, content: impl FnOnce(&mut Ui)) {
     let surface = ui.theme.surface;
     ui.column()
+    .focusable()
     .background(surface)
     .radius(10)
     .padding(10, 8)
@@ -170,7 +202,23 @@ fn section_card(ui: &mut Ui, title: &str, badge_color: u16, content: impl FnOnce
     });
 }
 
-fn render_modals(ui: &mut Ui, state: &mut State) {
+fn translate_error<'a>(en: bool, err: &'a str) -> &'a str {
+    if !en {
+        return err;
+    }
+    match err {
+        "Equation vide" => "Empty equation",
+        "Utilisez -> ou = pour separer reactifs et produits" => {
+            "Use -> or = to separate reactants and products"
+        }
+        "Reactifs ou produits manquants" => "Missing reactants or products",
+        "Aucun couple redox identifie" => "No redox pair identified",
+        "Demi-equation impossible a equilibrer" => "Unable to balance half-equation",
+        _ => "Invalid equation",
+    }
+}
+
+fn render_modals(ui: &mut Ui, state: &mut State, en: bool) {
     let surface = ui.theme.surface;
     let track = ui.theme.track;
     let secondary = ui.theme.secondary;
@@ -192,10 +240,15 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
             .gap(6)
             .show(|ui| {
                 ui.theme.surface = track;
-                ui.text("Toolbox chimique").font(Font::TitleStrong);
+                ui.text(tr(en, "Toolbox chimique", "Chemical Toolbox"))
+                .font(Font::TitleStrong);
 
                 ui.column().height(145).scroll().gap(4).show(|ui| {
-                    ui.list_row(Icon::Folder, "Tous les elements (118)", "")
+                    ui.list_row(
+                        Icon::Folder,
+                        tr(en, "Tous les elements (118)", "All elements (118)"),
+                                "",
+                    )
                     .on_click(|| open_elements = true);
 
                     for &item in &FREQUENT_ITEMS {
@@ -235,9 +288,13 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
             .gap(6)
             .show(|ui| {
                 ui.theme.surface = track;
-                ui.text("Elements chimiques (118)").font(Font::TitleStrong);
+                ui.text(tr(en, "Elements chimiques (118)", "Chemical elements (118)"))
+                .font(Font::TitleStrong);
 
-                ui.text_field("Rechercher (ex: Cu, Fer...)", query)
+                ui.text_field(
+                    tr(en, "Rechercher (ex: Cu, Fer...)", "Search (e.g. Cu, Iron...)"),
+                              query,
+                )
                 .on_change(|q| *query = q);
 
                 let filtered: Vec<_> = ELEMENTS
@@ -283,7 +340,8 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
             .gap(8)
             .show(|ui| {
                 ui.theme.surface = track;
-                ui.text("Charge / Electrons echanges").font(Font::TitleStrong);
+                ui.text(tr(en, "Charge / Electrons echanges", "Charge / Exchanged electrons"))
+                .font(Font::TitleStrong);
 
                 let preview = format_ion(sym, *delta_e);
                 ui.row().align(Align::Center).show(|ui| {
@@ -293,17 +351,29 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
                 });
 
                 let desc = match *delta_e {
-                    0 => String::from("Atome neutre (direct)"),
-                  n if n > 0 => format!("Perte de {} e- (cation)", n),
-                  n => format!("Gain de {} e- (anion)", -n),
+                    0 => String::from(tr(en, "Atome neutre (direct)", "Neutral atom (direct)")),
+                  n if n > 0 => {
+                      if en {
+                          format!("Loss of {} e- (cation)", n)
+                      } else {
+                          format!("Perte de {} e- (cation)", n)
+                      }
+                  }
+                  n => {
+                      if en {
+                          format!("Gain of {} e- (anion)", -n)
+                      } else {
+                          format!("Gain de {} e- (anion)", -n)
+                      }
+                  }
                 };
                 ui.text(&desc).font(Font::Small).color(secondary);
 
                 let slider_val = (*delta_e + 4) as i16;
-                ui.slider("Electrons", slider_val, 11)
+                ui.slider(tr(en, "Electrons", "Electrons"), slider_val, 11)
                 .on_change(|v| *delta_e = (v - 4) as i8);
 
-                ui.button("Inserer dans l'equation")
+                ui.button(tr(en, "Inserer dans l'equation", "Insert into equation"))
                 .on_click(|| confirm = true);
 
                 back_to_elements = ui.take(Key::Back);
