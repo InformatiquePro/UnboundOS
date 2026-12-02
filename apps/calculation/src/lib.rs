@@ -99,6 +99,8 @@ const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 5] = [
     ("Développer expand(expr)", "expand()", 1),
     ("Factoriser factor(expr)", "factor()", 1),
     ("Résoudre solve(eq, x)", "solve(,x)", 3),
+    ("Primitive int(f, x)", "int(,x)", 3),
+    ("Taylor taylor(f, x, n)", "taylor(,x,)", 4),
 ],
 ];
 
@@ -129,7 +131,7 @@ impl CalculatorApp {
     fn new() -> Self {
         let mut arena = Box::new(math::Arena::new());
         let arena_ptr: *mut math::Arena = &mut *arena;
-        Self {
+        let mut app = Self {
             input: String::new(),
             cursor: 0,
             history: AllocVec::new(),
@@ -143,7 +145,9 @@ impl CalculatorApp {
                 ans: Scalar::Rational(0, 1),
                 cas_hook: None,
             },
-        }
+        };
+        math::register_cas_backend(&mut app.math_ctx, librecalc_eigenmath::eval);
+        app
     }
 
     fn insert(&mut self, text: &str) {
@@ -235,78 +239,92 @@ impl CalculatorApp {
         let mut is_error = false;
         let mut final_scalar = Scalar::Undefined;
 
-        if eval_str.starts_with("expand(")
-            || eval_str.starts_with("factor(")
-            || eval_str.starts_with("solve(")
-            {
-                let mut cas_buf = [0u8; 64];
-                match math::eval_cas_raw(&mut self.math_ctx, eval_str, &mut cas_buf) {
-                    Ok(n) => {
-                        let s = core::str::from_utf8(&cas_buf[..n]).unwrap_or("?");
-                        exact_str.push_str(s);
+        // Eigenmath gives the exact result. The native evaluator gives the decimal value, and the
+        // result of what Eigenmath can't do (gcd, round...).
+        let cas_only = ["expand(", "factor(", "solve(", "simplify(", "taylor("]
+            .iter()
+            .any(|command| eval_str.starts_with(command));
+        let mut native_ok = false;
+        if !cas_only {
+            math::reset_arena(&mut self.math_ctx);
+            match math::parse(&mut self.math_ctx, eval_str) {
+                Ok(ast) => {
+                    let simp = math::simplify(&mut self.math_ctx, ast).unwrap_or(ast);
+                    let mut fmt_buf = [0u8; 96];
+                    let flen = math::format_expr(&self.math_ctx, simp, &mut fmt_buf);
+                    if let Ok(s) = core::str::from_utf8(&fmt_buf[..flen]) {
+                        simp_str.push_str(s);
                     }
-                    Err(err) => {
-                        is_error = true;
-                        exact_str.push_str(err_label(err));
+
+                    match math::eval_exact(&self.math_ctx, simp, &self.settings) {
+                        Ok(sc) => {
+                            native_ok = true;
+                            final_scalar = sc;
+                            math::set_ans(&mut self.math_ctx, sc);
+                            if let Some(vname) = assign_var {
+                                let _ = math::set_var(&mut self.math_ctx, vname, sc);
+                            }
+
+                            let mut b1 = [0u8; 64];
+                            let n1 = math::format_scalar(&sc, &self.settings, true, &mut b1);
+                            exact_str.push_str(core::str::from_utf8(&b1[..n1]).unwrap_or("?"));
+
+                            if let Ok(ap_sc) = math::eval_approx(&self.math_ctx, simp, &self.settings) {
+                                let mut b2 = [0u8; 48];
+                                let n2 = math::format_scalar(&ap_sc, &self.settings, false, &mut b2);
+                                approx_str.push_str(core::str::from_utf8(&b2[..n2]).unwrap_or(""));
+                            }
+                        }
+                        Err(MathErr::UndefinedSymbol) if !simp_str.is_empty() => {
+                            exact_str.push_str(&simp_str);
+                        }
+                        Err(err) => {
+                            is_error = true;
+                            exact_str.push_str(err_label(err));
+                        }
                     }
                 }
-            } else {
-                math::reset_arena(&mut self.math_ctx);
-                match math::parse(&mut self.math_ctx, eval_str) {
-                    Ok(ast) => {
-                        let simp = math::simplify(&mut self.math_ctx, ast).unwrap_or(ast);
-                        let mut fmt_buf = [0u8; 96];
-                        let flen = math::format_expr(&self.math_ctx, simp, &mut fmt_buf);
-                        if let Ok(s) = core::str::from_utf8(&fmt_buf[..flen]) {
-                            simp_str.push_str(s);
-                        }
+                Err(err) => {
+                    is_error = true;
+                    exact_str.push_str(err_label(err));
+                }
+            }
+        }
 
-                        match math::eval_exact(&self.math_ctx, simp, &self.settings) {
-                            Ok(sc) => {
-                                final_scalar = sc;
-                                math::set_ans(&mut self.math_ctx, sc);
-                                if let Some(vname) = assign_var {
-                                    let _ = math::set_var(&mut self.math_ctx, vname, sc);
-                                }
-
-                                let mut b1 = [0u8; 64];
-                                let n1 = math::format_scalar(&sc, &self.settings, true, &mut b1);
-                                exact_str.push_str(core::str::from_utf8(&b1[..n1]).unwrap_or("?"));
-
-                                if !simp_str.is_empty()
-                                    && simp_str.as_str() != exact_str.as_str()
-                                    && (simp_str.contains('√')
-                                    || simp_str.contains('π')
-                                    || simp_str.contains('x'))
-                                    {
-                                        exact_str.clear();
-                                        exact_str.push_str(&simp_str);
-                                    }
-
-                                    if let Ok(ap_sc) = math::eval_approx(&self.math_ctx, simp, &self.settings)
-                                    {
-                                        let mut b2 = [0u8; 48];
-                                        let n2 = math::format_scalar(&ap_sc, &self.settings, false, &mut b2);
-                                        approx_str.push_str(core::str::from_utf8(&b2[..n2]).unwrap_or(""));
-                                    }
-                            }
-                            Err(MathErr::UndefinedSymbol) if !simp_str.is_empty() => {
-                                exact_str.push_str(&simp_str);
-                            }
-                            Err(err) => {
-                                is_error = true;
-                                exact_str.push_str(err_label(err));
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        is_error = true;
-                        exact_str.push_str(err_label(err));
+        librecalc_eigenmath::set_angle_mode(self.settings.angle);
+        let mut cas_buf = [0u8; 256];
+        match math::eval_cas_raw(&mut self.math_ctx, eval_str, &mut cas_buf) {
+            Ok(n) => {
+                let cas = core::str::from_utf8(&cas_buf[..n]).unwrap_or("?");
+                // A decimal from Eigenmath has 6 digits: the native one is more precise.
+                if !(native_ok && cas.contains('.')) {
+                    exact_str.clear();
+                    exact_str.push_str(cas);
+                    is_error = false;
+                    if librecalc_eigenmath::has_variables(cas) {
+                        approx_str.clear(); // the native evaluator took x as 0
                     }
                 }
             }
+            // UndefinedSymbol: a function Eigenmath doesn't have, the native result stands.
+            Err(err) if cas_only || (!native_ok && !is_error && err != MathErr::UndefinedSymbol) => {
+                is_error = true;
+                exact_str.clear();
+                exact_str.push_str(err_label(err));
+            }
+            Err(_) => {}
+        }
 
-            math::reset_arena(&mut self.math_ctx);
+        // Eigenmath has its own variables: keep Ans and A..Z in step.
+        if !is_error {
+            for name in core::iter::once("Ans").chain(assign_var) {
+                if librecalc_eigenmath::assign(name, &exact_str).is_err() && !approx_str.is_empty() {
+                    let _ = librecalc_eigenmath::assign(name, &approx_str);
+                }
+            }
+        }
+
+        math::reset_arena(&mut self.math_ctx);
 
             if self.history.len() >= MAX_HISTORY {
                 self.history.remove(0);

@@ -18,6 +18,7 @@ If you want to install LibreCalc using SWD, check https://blog.ayabusa.dev/2025/
 - Rustup
 - GNU Make
 - Python 3
+- `arm-none-eabi-gcc`, for the computer algebra system ([Eigenmath](vendor/eigenmath/README.md), in C)
 
 Rustup reads `rust-toolchain.toml` and installs the pinned compiler, formatter,
 linter, editor engine, and Cortex-M target.

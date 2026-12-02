@@ -693,6 +693,7 @@ dependencies = [
  "graphite-ui",
  "heapless",
  "librecalc-abi",
+ "librecalc-eigenmath",
  "librecalc-math",
 ]
 
@@ -702,6 +703,16 @@ version = "0.1.0"
 dependencies = [
  "graphite-ui",
  "librecalc-abi",
+]
+
+[[package]]
+name = "librecalc-eigenmath"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "libm",
+ "librecalc-abi",
+ "librecalc-math",
 ]
 
 [[package]]

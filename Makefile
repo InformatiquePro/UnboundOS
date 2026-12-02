@@ -56,7 +56,7 @@ kernel: | $(BUILD)
 	for app in $(APPS); do \
 		truncate -s %4096 $(APPS_BIN) && \
 		address=$$((0x90100000 + $$(stat -c %s $(APPS_BIN)))) && \
-		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags target/thumbv7em-none-eabihf/release/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
+		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap target/thumbv7em-none-eabihf/release/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
 		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --gc-sections $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
 		$(OBJCOPY) -O binary $(BUILD)/$$app.elf $(BUILD)/$$app.bin && \
 		cat $(BUILD)/$$app.bin >> $(APPS_BIN) || exit 1; \

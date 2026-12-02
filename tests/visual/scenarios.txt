@@ -6,4 +6,5 @@
 bootloader:
 home: OK
 home-navigate: OK wait wait Right Down
-calculation: OK wait wait OK wait wait One Plus Two
+calculation: OK wait wait OK wait wait One Plus Two EXE wait Two Division Three EXE wait
+cas: OK wait wait OK wait wait Toolbox wait Down Down Down Down OK wait Up Up Up OK wait LeftParenthesis XNT Plus One RightParenthesis Square EXE wait wait Toolbox wait Down Down Down Down OK wait Up Up Up Up OK wait One Division Zero EXE wait wait Toolbox wait OK wait OK wait Sin XNT RightParenthesis Square EXE wait wait Toolbox wait Down Down Down Down OK wait Down OK wait Exp Power XNT Right Right Right One Zero EXE wait wait wait

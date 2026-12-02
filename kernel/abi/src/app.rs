@@ -39,6 +39,15 @@ unsafe impl GlobalAlloc for AppAllocator {
     }
 }
 
+/// The running app's allocator, for the shared libraries, which have no heap of their own: every
+/// app keeps a pointer to its table in the first word of its globals (see tools/app.ld).
+pub struct HeapTable {
+    pub alloc: unsafe fn(Layout) -> *mut u8,
+    pub dealloc: unsafe fn(*mut u8, Layout),
+}
+
+pub const APP_HEAP: *const &HeapTable = 0x2400_0000 as *const &HeapTable;
+
 #[repr(C)]
 pub struct AppHeader {
     pub magic: u32,
@@ -107,6 +116,16 @@ macro_rules! app {
 
         #[global_allocator]
         static ALLOCATOR: $crate::AppAllocator = $crate::AppAllocator::new();
+
+        #[allow(non_upper_case_globals)]
+        #[unsafe(no_mangle)]
+        #[unsafe(link_section = ".data.app_heap")]
+        static __app_heap: &$crate::app::HeapTable = &$crate::app::HeapTable {
+            alloc: |layout| unsafe { core::alloc::GlobalAlloc::alloc(&ALLOCATOR, layout) },
+            dealloc: |pointer, layout| unsafe {
+                core::alloc::GlobalAlloc::dealloc(&ALLOCATOR, pointer, layout)
+            },
+        };
     };
 }
 

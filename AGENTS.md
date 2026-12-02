@@ -132,12 +132,12 @@ numbering.
 - **Keyboard wiring:** LibreCalc's bootloader uses the revised keyboard wiring
   (PC9/PC11). Headless runs must set `N120_EXERCISE_KEYBOARD=revised`, and in
   the GUI select **Keyboard: Revised**.
-- **`SMMUL` is not implemented.** Evaluating a calculation (EXE in Calcul)
-  faults with `unsupported instruction at 0x900c2450: fb51 f106` (`smmul r1, r1, r6`
-  in `core`'s float formatting, linked into the math library), so anything
-  that formats a float fails in the emulator. This is an emulator gap,
-  not a LibreCalc bug, so the `calculation` scenario stops before EXE. Fix it in
-  the emulator rather than working around it in LibreCalc.
+- **Unsupported instructions** stop the run with `unsupported instruction at
+  <pc>: <encoding>`. That is an emulator gap, not a LibreCalc bug: implement the
+  instruction in the emulator (`emulator/src/cpu/decode/wide.rs` and
+  `emulator/src/cpu/mod.rs`, with a test in `emulator/tests/emulator.rs`)
+  rather than working around it in LibreCalc. SMMUL, which Rust's float
+  formatting uses, was one; it now works, so EXE in Calcul can be tested.
 - Timing is modelled, not cycle-exact: DMA, caches/MPU, and some timer and LCD
   features are limited (see the emulator README). If something only fails in the
   emulator, check it on hardware before changing LibreCalc.

@@ -11,6 +11,7 @@ members = [
     "kernel",
     "kernel/abi",
     "math",
+    "math/eigenmath",
     "math/library",
     "ui",
     "ui/library",
