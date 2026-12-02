@@ -42,23 +42,6 @@ make all             # produces build/librecalc.dfu plus *.elf files with symbol
 make visual-test     # builds, replays every scenario, compares every frame
 ```
 
-- Scenarios are in `tests/visual/scenarios.txt`, one per line:
-  `name: KEY KEY ...`. Key names come from `Key` in
-  `kernel/abi/src/syscalls.rs` (case-insensitive).
-- `wait` lets about 0.25 s of guest time pass. Add `wait wait` after anything
-  that starts the kernel or an app. A key pressed while the screen is still
-  loading is silently dropped, and the frames then show the wrong thing.
-- Frames are written to `build/visual/<name>/`: `00-boot.png`,
-  `NN-key-<index>.png` after each key, and `99-after-idle.png`. The emulator's
-  output is saved in `emulator.log` in the same folder.
-- Goldens are in `tests/visual/golden/<name>/`. Frames are compared pixel by
-  pixel, and the emulator is deterministic, so any difference is a real change.
-- After an intended UI change, **open the new frames and look at them**, then
-  run `make visual-update` and commit the goldens. Never update goldens just to
-  make the test pass.
-- Run selected scenarios with
-  `EMULATOR=... python3 tools/visual_test.py home calculation`.
-
 ## 4. Emulator modes for ad-hoc debugging
 
 `E=../N0120-Emulator/target/dist/numworks-linux-x86_64`
@@ -136,8 +119,7 @@ numbering.
   <pc>: <encoding>`. That is an emulator gap, not a LibreCalc bug: implement the
   instruction in the emulator (`emulator/src/cpu/decode/wide.rs` and
   `emulator/src/cpu/mod.rs`, with a test in `emulator/tests/emulator.rs`)
-  rather than working around it in LibreCalc. SMMUL, which Rust's float
-  formatting uses, was one; it now works, so EXE in Calcul can be tested.
+  rather than working around it in LibreCalc.
 - Timing is modelled, not cycle-exact: DMA, caches/MPU, and some timer and LCD
   features are limited (see the emulator README). If something only fails in the
   emulator, check it on hardware before changing LibreCalc.
