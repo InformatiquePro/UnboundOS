@@ -65,6 +65,7 @@ fn main() -> ! {
     core.SCB.enable_dcache(&mut core.CPUID);
     initialize_keyboard();
     initialize_timer();
+    svc::init_led();
     keyboard::set_brightness(settings::get(librecalc_abi::setting::BRIGHTNESS));
     let _ = initialize_battery();
     initialize_rtc(settings::get(librecalc_abi::setting::TIME));

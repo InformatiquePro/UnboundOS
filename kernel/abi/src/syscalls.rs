@@ -27,6 +27,7 @@ macro_rules! syscall_definitions {
                 n0120_hardware::power_off()
             }
             0x10 => fn exit(code: u32) -> () {
+                crate::svc::on_app_exit();
                 *next = Some(crate::process::exit(owner, Ok(code)));
                 Ok(())
             }
@@ -45,6 +46,7 @@ macro_rules! syscall_definitions {
                 Ok(owner)
             }
             0x14 => fn pause() -> () {
+                crate::svc::on_app_exit();
                 *next = Some(crate::process::pause(owner)?);
                 Ok(())
             }
@@ -84,6 +86,7 @@ macro_rules! syscall_definitions {
             0x31 => fn wait_event(keys: u64, timeout_us: u32) -> u64 {
                 let end = n0120_hardware::micros() + u64::from(timeout_us);
                 loop {
+                    crate::svc::update_exam_led();
                     let now = crate::keyboard::scan(owner, next);
                     if now != keys || next.is_some() || n0120_hardware::micros() >= end {
                         return Ok(now);
@@ -118,6 +121,13 @@ macro_rules! syscall_definitions {
             0x60 => fn battery() -> u32 {
                 let percent = n0120_hardware::battery_percentage().map_err(|_| Error::EIO)?;
                 Ok(u32::from(percent) | u32::from(n0120_hardware::battery_is_charging()) << 8)
+            }
+            0x61 => fn set_led(config: u32) -> () {
+                if crate::settings::get(librecalc_abi::setting::EXAM_MODE) == 1 {
+                    return Err(Error::EACCES);
+                }
+                crate::svc::set_user_led(config);
+                Ok(())
             }
             0x63 => fn get_time() -> u32 {
                 Ok(n0120_hardware::get_time())

@@ -16,7 +16,7 @@ mod rtc;
 mod spi;
 mod timer;
 mod usb;
-
+pub use led::{Led, set_led};
 pub use backlight::Backlight;
 pub use battery::{battery_is_charging, battery_percentage, battery_voltage, initialize_battery};
 pub use console::Console;
@@ -26,7 +26,7 @@ pub use flash::{
     pcb_revision, program_internal_flash, restore_pcb_revision,
 };
 pub use keyboard::{KEYBOARD_ROWS, initialize_keyboard, read_keyboard};
-pub use led::Led;
+
 pub use librecalc_abi::Key;
 pub use mcu::{
     AXI_SRAM, DTCM, EPSILON_CPU_MHZ, FAST_CPU_MHZ, ITCM, SRAM1_2, STOCK_CPU_MHZ, initialize_system,

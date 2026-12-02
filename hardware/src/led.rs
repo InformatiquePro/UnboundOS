@@ -102,3 +102,20 @@ impl Led {
         }
     }
 }
+use core::sync::atomic::{AtomicBool, Ordering};
+use embedded_graphics::pixelcolor::raw::RawU16;
+
+static LED_INITIALIZED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_led(r: u8, g: u8, b: u8) {
+    let mut led = if LED_INITIALIZED.swap(true, Ordering::Relaxed) {
+        Led { enabled: true }
+    } else {
+        Led::new()
+    };
+    let r5 = u16::from(r >> 3) & 0x1F;
+    let g6 = u16::from(g >> 2) & 0x3F;
+    let b5 = u16::from(b >> 3) & 0x1F;
+    let rgb565 = (r5 << 11) | (g6 << 5) | b5;
+    led.set_color(Rgb565::from(RawU16::new(rgb565)));
+}
