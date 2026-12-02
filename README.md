@@ -4,7 +4,7 @@ LibreCalc is an experimental, independent operating system project for the
 NumWorks N0120 calculator.
 
 ## Installation
-You need an exploit like [Wirehax](https://github.com/numcrack/wirehax) to unlock the stock bootloader and overwrite it with LibreCalc.
+You need an exploit like [Wirehax](https://github.com/NumCrack/Wirehax) or [Librehax](https://librehax.andrei1010.dev/) to unlock the stock bootloader and overwrite it with LibreCalc.
 
 If you want to install LibreCalc using SWD, check https://blog.ayabusa.dev/2025/11/07/lets-create-an-os-for-the-numworks-a-different-approach-part-2/
 
@@ -18,6 +18,7 @@ If you want to install LibreCalc using SWD, check https://blog.ayabusa.dev/2025/
 - Rustup
 - GNU Make
 - Python 3
+- `arm-none-eabi-gcc`, for the computer algebra system ([Eigenmath](vendor/eigenmath/README.md), in C)
 
 Rustup reads `rust-toolchain.toml` and installs the pinned compiler, formatter,
 linter, editor engine, and Cortex-M target.
@@ -40,6 +41,19 @@ Build only the bootloader with `make bootloader`, or builtin apps + the kernel w
 
 Use `build/librecalc-bootloader.dfu` to update the bootloader and call table together
 while keeping the external firmware.
+
+## Emulator and visual tests
+
+LibreCalc runs in the [N0120 emulator](https://github.com/NumCrack/N0120-Emulator/).
+Clone it next to this repository, then:
+
+```sh
+make emulator      # build ../N0120-Emulator
+make run           # open build/librecalc.dfu in the emulator (set Keyboard: Revised)
+make visual-test   # replay tests/visual/scenarios.txt and compare screenshots
+```
+
+See [AGENTS.md](AGENTS.md) for headless screenshots, GDB, and known emulator limitations.
 
 ## License
 

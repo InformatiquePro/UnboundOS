@@ -10,21 +10,22 @@ use librecalc_math::abi::*;
 use librecalc_math::arena::Arena;
 use librecalc_math::{bytecode, calculus, diff, linalg, parser, simplify, solvers, stats_prob, vm};
 
-struct KernelAllocator;
+/// Allocates on the heap of the app that calls the library: a kernel allocation per `Vec` would
+/// cost a 4 KiB page each, out of 112 for the whole system.
+struct AppHeap;
 
-unsafe impl GlobalAlloc for KernelAllocator {
+unsafe impl GlobalAlloc for AppHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        match librecalc_abi::alloc(layout.size() as u32) {
-            Ok(addr) => addr as *mut u8,
-            Err(_) => core::ptr::null_mut(),
-        }
+        unsafe { ((*librecalc_abi::app::APP_HEAP).alloc)(layout) }
     }
 
-    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {}
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { ((*librecalc_abi::app::APP_HEAP).dealloc)(pointer, layout) }
+    }
 }
 
 #[global_allocator]
-static ALLOCATOR: KernelAllocator = KernelAllocator;
+static ALLOCATOR: AppHeap = AppHeap;
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {

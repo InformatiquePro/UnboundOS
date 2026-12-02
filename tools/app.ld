@@ -41,6 +41,7 @@ SECTIONS
   .data __app_ram : AT(__data_load)
   {
     __data_start = .;
+    KEEP(*(.data.app_heap))      /* librecalc_abi::app::APP_HEAP */
     *(.data .data.*)
     . = ALIGN(4);
     __data_end = .;
@@ -55,4 +56,5 @@ SECTIONS
 }
 
 ASSERT(__bss_end <= 0x24001000, "app globals outgrew their 4 KiB page");
+ASSERT(__app_heap == __app_ram, "the allocator table must start the app's globals: is app!() missing?");
 ASSERT(__app_name - __app_header == 40, "the app header is 10 words: is __app_flags missing?");

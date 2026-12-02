@@ -693,6 +693,7 @@ dependencies = [
  "graphite-ui",
  "heapless",
  "librecalc-abi",
+ "librecalc-eigenmath",
  "librecalc-math",
 ]
 
@@ -702,6 +703,16 @@ version = "0.1.0"
 dependencies = [
  "graphite-ui",
  "librecalc-abi",
+]
+
+[[package]]
+name = "librecalc-eigenmath"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "libm",
+ "librecalc-abi",
+ "librecalc-math",
 ]
 
 [[package]]
@@ -1363,8 +1374,6 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 [[package]]
 name = "usb-device"
 version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98816b1accafbb09085168b90f27e93d790b4bfa19d883466b5e53315b5f06a6"
 dependencies = [
  "heapless",
  "portable-atomic",

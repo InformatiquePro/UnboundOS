@@ -10,4 +10,5 @@ crate-type = ["staticlib"]
 librecalc-abi = { workspace = true }
 graphite-ui = { workspace = true }
 librecalc-math = { path = "../../math" }
+librecalc-eigenmath = { path = "../../math/eigenmath" }
 heapless = "0.8"

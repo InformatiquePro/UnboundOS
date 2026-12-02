@@ -16,8 +16,10 @@ MATH_LIBRARY_BIN := $(BUILD)/librecalc-math.bin
 STATE ?= emulator/state
 APPS := home $(filter-out home,$(notdir $(wildcard apps/*)))
 BOOT ?= home
+EMULATOR_DIR ?= ../N0120-Emulator
+EMULATOR ?= $(EMULATOR_DIR)/target/dist/numworks-linux-$(shell uname -m)
 
-.PHONY: all help clean bootloader kernel flash-virtual panel run-panel
+.PHONY: all help clean bootloader kernel flash-virtual panel run-panel emulator run visual-test visual-update
 
 all: bootloader kernel
 	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(KERNEL_BIN) $(LIBRARY_BIN) $(MATH_LIBRARY_BIN) $(APPS_BIN) $(BUILD)/librecalc.dfu
@@ -27,6 +29,10 @@ help:
 	@echo 'make bootloader              build the bootloader DFU and raw artifacts'
 	@echo 'make kernel                  build the apps and kernel; BOOT=<app> picks the app it boots,'
 	@echo 'make clean                   remove generated files'
+	@echo 'make emulator                build the N0120 emulator in EMULATOR_DIR (default ../N0120-Emulator)'
+	@echo 'make run                     build everything and open it in the emulator GUI'
+	@echo 'make visual-test             replay tests/visual/scenarios.txt and compare LCD frames with goldens'
+	@echo 'make visual-update           re-record the golden frames (review build/visual first)'
 
 $(BUILD):
 	mkdir -p $@
@@ -50,7 +56,7 @@ kernel: | $(BUILD)
 	for app in $(APPS); do \
 		truncate -s %4096 $(APPS_BIN) && \
 		address=$$((0x90100000 + $$(stat -c %s $(APPS_BIN)))) && \
-		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags target/thumbv7em-none-eabihf/release/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
+		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap target/thumbv7em-none-eabihf/release/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
 		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --gc-sections $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
 		$(OBJCOPY) -O binary $(BUILD)/$$app.elf $(BUILD)/$$app.bin && \
 		cat $(BUILD)/$$app.bin >> $(APPS_BIN) || exit 1; \
@@ -59,3 +65,15 @@ kernel: | $(BUILD)
 	cargo build --release --package librecalc-kernel
 	cp target/thumbv7em-none-eabihf/release/librecalc-kernel $(BUILD)/librecalc-kernel.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-kernel.elf $(KERNEL_BIN)
+
+emulator:
+	$(EMULATOR_DIR)/linux/build.sh
+
+run: all
+	$(EMULATOR) $(BUILD)/librecalc.dfu
+
+visual-test: all
+	EMULATOR=$(EMULATOR) python3 tools/visual_test.py
+
+visual-update: all
+	EMULATOR=$(EMULATOR) python3 tools/visual_test.py --update
