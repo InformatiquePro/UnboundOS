@@ -783,6 +783,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "librecalc-redox"
+version = "0.1.0"
+dependencies = [
+ "graphite-ui",
+ "librecalc-abi",
+]
+
+[[package]]
 name = "librecalc-settings"
 version = "0.1.0"
 dependencies = [
