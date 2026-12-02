@@ -12,3 +12,7 @@ graphite-ui = { workspace = true }
 librecalc-math = { path = "../../math" }
 librecalc-eigenmath = { path = "../../math/eigenmath" }
 heapless = "0.8"
+
+# Turns languages/*.json into Rust (see tools/i18n.rs).
+[build-dependencies]
+serde_json.workspace = true

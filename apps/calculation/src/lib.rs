@@ -8,14 +8,16 @@ use alloc::string::{String as AllocString, ToString};
 use alloc::vec::Vec as AllocVec;
 use core::fmt::Write;
 use graphite_ui::{Align, Icon, Ui, color::*};
-use heapless::{String, Vec};
+use heapless::String;
 use librecalc_abi::{Key, setting};
+
+mod strings;
 use librecalc_math::{
     self as math, AngleMode, ComplexFormat, EvalSettings, MathContext, MathErr, Scalar,
 };
 
 librecalc_abi::app!(
-    "Calcul",
+    strings::APP_NAMES,
     main,
     graphite_ui::app_icon(Icon::Calculator, AMBER_600),
     EXAM
@@ -54,76 +56,68 @@ struct CalculatorApp {
     math_ctx: MathContext,
 }
 
-const TOOLBOX_CATEGORIES: [&str; 6] = [
-    "Analyse (d/dx, ∫, Σ, Π)",
-    "Nombres complexes",
-"Arithmétique & Dénombrement",
-"Fonctions & Logarithmes",
-"Calcul formel (CAS)",
-"Matrices & vecteurs",
-];
-
-/// Label, text inserted, and how many characters the cursor goes back by after it.
-const TOOLBOX_CAT_ITEMS: [&[(&str, &str, usize)]; 6] = [
+/// The text each toolbox item inserts, and how many characters the cursor goes back by after
+/// it. Their labels are in `strings.rs`, in the same order.
+const TOOLBOX_SNIPPETS: [&[(&str, usize)]; 6] = [
     &[
-        ("Dérivée d/dx(f, x)", "deriv(,x)", 3),
-        ("Nombre dérivé f'(a)", "deriv(,x,)", 4),
-        ("Intégrale ∫(f, x, a, b)", "int(,x,,)", 5),
-        ("Somme Σ(f, n, a, b)", "sum(,n,,)", 5),
-        ("Produit Π(f, n, a, b)", "prod(,n,,)", 5),
-        ("Dérivée n-ième derivn(f, x, n)", "derivn(,x,)", 4),
-        ("Tangente en a : tangent(f, x, a)", "tangent(,x,)", 4),
+        ("deriv(,x)", 3),
+        ("deriv(,x,)", 4),
+        ("int(,x,,)", 5),
+        ("sum(,n,,)", 5),
+        ("prod(,n,,)", 5),
+        ("derivn(,x,)", 4),
+        ("tangent(,x,)", 4),
     ],
-&[
-    ("Module |z| : abs(z)", "abs()", 1),
-    ("Argument arg(z)", "arg()", 1),
-    ("Partie réelle Re(z)", "Re()", 1),
-    ("Partie imaginaire Im(z)", "Im()", 1),
-    ("Conjugué conj(z)", "conj()", 1),
-    ("Forme exponentielle polar(z)", "polar()", 1),
-    ("Forme algébrique rect(z)", "rect()", 1),
-],
-&[
-    ("PGCD(a, b)", "gcd(,)", 2),
-    ("PPCM(a, b)", "lcm(,)", 2),
-    ("Combinaison nCr(n, k)", "comb(,)", 2),
-    ("Arrangement nPr(n, k)", "perm(,)", 2),
-    ("Factorielle n!", "!", 0),
-    ("Partie entière floor(x)", "floor()", 1),
-    ("Plafond ceil(x)", "ceil()", 1),
-],
-&[
-    ("Logarithme base b : logb(b, x)", "logb(,)", 2),
-    ("Racine n-ième : root(n, x)", "root(,)", 2),
-    ("Sinus hyperbolique sinh(x)", "sinh()", 1),
-    ("Cosinus hyperbolique cosh(x)", "cosh()", 1),
-    ("Tangente hyperbolique tanh(x)", "tanh()", 1),
-    ("Valeur absolue abs(x)", "abs()", 1),
-],
-&[
-    ("Simplifier simplify(expr)", "simplify()", 1),
-    ("Développer expand(expr)", "expand()", 1),
-    ("Factoriser factor(expr)", "factor()", 1),
-    ("Résoudre solve(eq, x)", "solve(,x)", 3),
-    ("Primitive int(f, x)", "int(,x)", 3),
-    ("Taylor taylor(f, x, n)", "taylor(,x,)", 4),
-    ("Système solve(éq1, éq2, x, y)", "solve(,,x,y)", 6),
-    ("Même dénominateur rationalize()", "rationalize()", 1),
-    ("Numérateur numerator(f)", "numerator()", 1),
-    ("Dénominateur denominator(f)", "denominator()", 1),
-],
-&[
-    ("Matrice 2x2 [[a,b],[c,d]]", "[[,],[,]]", 7),
-    ("Matrice 3x3", "[[,,],[,,],[,,]]", 14),
-    ("Vecteur [a,b,c]", "[,,]", 3),
-    ("Déterminant det(M)", "det()", 1),
-    ("Inverse inv(M)", "inv()", 1),
-    ("Transposée transpose(M)", "transpose()", 1),
-    ("Produit matriciel dot(A, B)", "dot(,)", 2),
-    ("Produit vectoriel cross(u, v)", "cross(,)", 2),
-    ("Trace trace(M)", "trace()", 1),
-    ("Comatrice transposée adj(M)", "adj()", 1),
-],
+    &[
+        ("abs()", 1),
+        ("arg()", 1),
+        ("Re()", 1),
+        ("Im()", 1),
+        ("conj()", 1),
+        ("polar()", 1),
+        ("rect()", 1),
+    ],
+    &[
+        ("gcd(,)", 2),
+        ("lcm(,)", 2),
+        ("comb(,)", 2),
+        ("perm(,)", 2),
+        ("!", 0),
+        ("floor()", 1),
+        ("ceil()", 1),
+    ],
+    &[
+        ("logb(,)", 2),
+        ("root(,)", 2),
+        ("sinh()", 1),
+        ("cosh()", 1),
+        ("tanh()", 1),
+        ("abs()", 1),
+    ],
+    &[
+        ("simplify()", 1),
+        ("expand()", 1),
+        ("factor()", 1),
+        ("solve(,x)", 3),
+        ("int(,x)", 3),
+        ("taylor(,x,)", 4),
+        ("solve(,,x,y)", 6),
+        ("rationalize()", 1),
+        ("numerator()", 1),
+        ("denominator()", 1),
+    ],
+    &[
+        ("[[,],[,]]", 7),
+        ("[[,,],[,,],[,,]]", 14),
+        ("[,,]", 3),
+        ("det()", 1),
+        ("inv()", 1),
+        ("transpose()", 1),
+        ("dot(,)", 2),
+        ("cross(,)", 2),
+        ("trace()", 1),
+        ("adj()", 1),
+    ],
 ];
 
 fn load_system_settings() -> EvalSettings {
@@ -527,16 +521,17 @@ impl CalculatorApp {
 }
 
 fn err_label(err: MathErr) -> &'static str {
+    let s = strings::get();
     match err {
         MathErr::Ok => "",
-        MathErr::Syntax => "Erreur de syntaxe",
-        MathErr::UndefinedSymbol => "Symbole indéfini",
-        MathErr::DomainError => "Erreur de domaine",
-        MathErr::DimensionMismatch => "Dimension invalide",
-        MathErr::SingularMatrix => "Matrice singulière",
-        MathErr::OutOfMemory => "Mémoire saturée",
-        MathErr::Overflow => "Dépassement capacité",
-        MathErr::InvalidArgCount => "Arguments invalides",
+        MathErr::Syntax => s.errors[0],
+        MathErr::UndefinedSymbol => s.errors[1],
+        MathErr::DomainError => s.errors[2],
+        MathErr::DimensionMismatch => s.errors[3],
+        MathErr::SingularMatrix => s.errors[4],
+        MathErr::OutOfMemory => s.errors[5],
+        MathErr::Overflow => s.errors[6],
+        MathErr::InvalidArgCount => s.errors[7],
     }
 }
 
@@ -547,6 +542,7 @@ fn main() -> u32 {
 
 fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     app.handle_keys(ui);
+    let s = strings::get();
 
     let shift = ui.held(Key::ShiftOn);
     let alpha_lock = ui.held(Key::AlphaLock);
@@ -560,7 +556,8 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     };
     let _ = write!(
         status,
-        "Calcul  [{}]{}",
+        "{}  [{}]{}",
+        s.app_name,
         angle_str,
         if shift {
             "  SHIFT"
@@ -577,7 +574,7 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     ui.column().grow(1).padding(6, 4).gap(4).show(|ui| {
         ui.column().scroll().grow(1).gap(4).show(|ui| {
             if app.history.is_empty() {
-                ui.text("Calcul exact, complexes, dérivées, intégrales. [Toolbox] / [Var]");
+                ui.text(s.empty_hint);
             }
             for (idx, item) in app.history.iter().enumerate() {
                 let sel = app.selected_row == Some(idx);
@@ -626,7 +623,7 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
     match app.modal {
         Modal::None => {}
         Modal::ToolboxCategory => {
-            ui.menu("Boîte à outils", &TOOLBOX_CATEGORIES)
+            ui.menu(s.toolbox, &s.toolbox_categories)
             .on_change(|picked| {
                 app.modal = match picked {
                     Some(cat) => Modal::ToolboxItems(cat),
@@ -635,16 +632,12 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
             });
         }
         Modal::ToolboxItems(cat) => {
-            let items = TOOLBOX_CAT_ITEMS[cat];
-            let mut labels = Vec::<&str, 12>::new();
-            for &(lbl, _, _) in items {
-                let _ = labels.push(lbl);
-            }
-            ui.menu(TOOLBOX_CATEGORIES[cat], &labels)
+            let items = TOOLBOX_SNIPPETS[cat];
+            ui.menu(s.toolbox_categories[cat], s.toolbox_items[cat])
             .on_change(|picked| {
                 app.modal = Modal::None;
                 if let Some(i) = picked {
-                    let (_, snippet, back_steps) = items[i];
+                    let (snippet, back_steps) = items[i];
                     app.insert(snippet);
                     for _ in 0..back_steps {
                         app.move_left();
@@ -657,7 +650,7 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
                 "Ans", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O",
                 "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
             ];
-            ui.menu("Variables stockées", &names).on_change(|picked| {
+            ui.menu(s.variables, &names).on_change(|picked| {
                 app.modal = Modal::None;
                 if let Some(i) = picked {
                     app.insert(names[i]);
@@ -665,14 +658,8 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
             });
         }
         Modal::Settings => {
-            let opts = [
-                "Angle : Radians (RAD)",
-                "Angle : Degrés (DEG)",
-                "Angle : Grades (GRAD)",
-                "Complexes : Cartésien (a+bi)",
-                "Complexes : Polaire (r·e^iθ)",
-            ];
-            ui.menu("Réglages Calcul", &opts).on_change(|picked| {
+            let opts = s.settings_options;
+            ui.menu(s.settings, &opts).on_change(|picked| {
                 app.modal = Modal::None;
                 match picked {
                     Some(0) => app.settings.angle = AngleMode::Rad,
@@ -687,12 +674,12 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
         Modal::Inspect(idx) => {
             if let Some(item) = app.history.get(idx) {
                 let mut info = String::<256>::new();
-                let _ = write!(info, "Calcul : {}\nExact : {}", item.expr, item.exact);
+                let _ = write!(info, "{}{}\n{}{}", s.input_label, item.expr, s.exact_label, item.exact);
                 if !item.approx.is_empty() {
-                    let _ = write!(info, "\nDécimal : {}", item.approx);
+                    let _ = write!(info, "\n{}{}", s.decimal_label, item.approx);
                 }
                 if !item.simplified_expr.is_empty() && item.simplified_expr != item.exact {
-                    let _ = write!(info, "\nForme réduite : {}", item.simplified_expr);
+                    let _ = write!(info, "\n{}{}", s.simplified_label, item.simplified_expr);
                 }
                 if let Scalar::Complex(_, _) = item.scalar {
                     let polar_cfg = EvalSettings {
@@ -703,10 +690,10 @@ fn render(ui: &mut Ui, app: &mut CalculatorApp) {
                     let mut pbuf = [0u8; 48];
                     let plen = math::format_scalar(&item.scalar, &polar_cfg, false, &mut pbuf);
                     if let Ok(pstr) = core::str::from_utf8(&pbuf[..plen]) {
-                        let _ = write!(info, "\nPolaire : {}", pstr);
+                        let _ = write!(info, "\n{}{}", s.polar_label, pstr);
                     }
                 }
-                ui.dialog("Détails du résultat", &info, &["Fermer", "Réutiliser"])
+                ui.dialog(s.details, &info, &[s.close, s.reuse])
                 .on_change(|choice| {
                     app.modal = Modal::None;
                     if choice == 1 {

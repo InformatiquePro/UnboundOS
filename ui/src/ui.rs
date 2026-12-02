@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::{Command, Font, Icon, Shape, character, color::*, draw, text_size};
 use alloc::{string::String, vec::Vec};
-use librecalc_abi::{AppHeader, Error, Key, Rect, SCREEN_COPY, setting};
+use librecalc_abi::{AppHeader, Error, Key, Lang, Rect, SCREEN_COPY, setting};
 
 #[derive(Clone, Copy, Default)]
 pub struct Theme {
@@ -222,9 +222,11 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         let background = ui.theme.background;
         ui.column().background(background).show(|ui| {
             app(ui);
+            let lang = Lang::current();
+            let s = lang.pick(&crate::strings::STRINGS);
             if ui.leave_exam {
-                let message = "A computer is connected.";
-                if let Some(picked) = ui.dialog("Leave exam mode?", message, &["No", "Yes"]).0 {
+                let buttons = [s.no, s.yes];
+                if let Some(picked) = ui.dialog(s.leave_exam, s.computer_connected, &buttons).0 {
                     ui.leave_exam = false;
                     if picked == 1 {
                         let _ = librecalc_abi::leave_exam();
@@ -234,13 +236,13 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             let Some((failed, error)) = ui.failed else {
                 return;
             };
-            let name = unsafe { &*(failed as *const AppHeader) }.name();
-            let (what, why) = match error {
-                Error::EFAULT => ("crashed", "It stopped working and was closed."),
-                Error::EINTR => ("was force closed", "SHIFT, ALPHA and HOME close any app."),
-                _ => ("couldn't open", "Too many apps open, or memory full."),
+            let name = unsafe { &*(failed as *const AppHeader) }.name_in(lang);
+            let (title, why) = match error {
+                Error::EFAULT => (s.crashed, s.crashed_why),
+                Error::EINTR => (s.force_closed, s.force_closed_why),
+                _ => (s.not_opened, s.not_opened_why),
             };
-            let title = alloc::format!("{name} {what}");
+            let title = title.replace("{app}", name);
             if ui.dialog(&title, why, &["OK"]).0.is_some() {
                 ui.failed = None;
             }

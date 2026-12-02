@@ -6,9 +6,11 @@ extern crate alloc;
 use alloc::format;
 use alloc::string::ToString;
 use graphite_ui::{Align, Font, Icon};
-use librecalc_abi::{Key, setting};
+use librecalc_abi::{Key, Lang, setting};
 
-librecalc_abi::app!("Paramètres", main, 1, EXAM);
+mod strings;
+
+librecalc_abi::app!(strings::APP_NAMES, main, 1, EXAM);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -18,29 +20,6 @@ enum Page {
     Exam,
     About,
     Contributors,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lang {
-    Fr,
-    En,
-}
-
-impl Lang {
-    fn current() -> Self {
-        if librecalc_abi::setting(setting::LANGUAGE) == Ok(1) {
-            Lang::En
-        } else {
-            Lang::Fr
-        }
-    }
-
-    fn tr(self, fr: &'static str, en: &'static str) -> &'static str {
-        match self {
-            Lang::Fr => fr,
-            Lang::En => en,
-        }
-    }
 }
 
 fn read_u32(key: u32, default: u32) -> u32 {
@@ -72,22 +51,19 @@ fn parse_precision_safe(input: &str) -> Option<u32> {
 
 struct Contributor {
     github: &'static str,
-    role_fr: &'static str,
-    role_en: &'static str,
+    role: &'static str,
     avatar: &'static [u8],
 }
 
 const CONTRIBUTORS: &[Contributor] = &[
     Contributor {
         github: "@andr3i1010",
-        role_fr: "Dev",
-        role_en: "Dev",
+        role: "Dev",
         avatar: include_bytes!("img/andr3i1010.rgb565"),
     },
     Contributor {
         github: "@InformatiquePro",
-        role_fr: "Dev",
-        role_en: "Dev",
+        role: "Dev",
         avatar: include_bytes!("img/ipro.rgb565"),
     },
 ];
@@ -100,6 +76,7 @@ fn main() -> u32 {
 
     graphite_ui::run(|ui| {
         let lang = Lang::current();
+        let s = lang.pick(&strings::STRINGS);
 
         // Quitte l'application sur pression de la touche Home
         if page == Page::Main && ui.take(Key::Back) {
@@ -120,12 +97,12 @@ fn main() -> u32 {
         let led_on = exam_active && ((now_ms / 400) % 2 == 0);
 
         let title = match page {
-            Page::Main => lang.tr("Paramètres", "Settings"),
-            Page::Precision => lang.tr("Chiffres significatifs", "Significant figures"),
-            Page::Time => lang.tr("Régler l'heure", "Set time"),
-            Page::Exam => lang.tr("Mode examen", "Exam mode"),
-            Page::About => lang.tr("À propos", "About"),
-            Page::Contributors => lang.tr("Contributeurs", "Contributors"),
+            Page::Main => s.title,
+            Page::Precision => s.precision_title,
+            Page::Time => s.set_time,
+            Page::Exam => s.exam_mode,
+            Page::About => s.about,
+            Page::Contributors => s.contributors,
         };
         ui.status_bar(title);
 
@@ -139,15 +116,15 @@ fn main() -> u32 {
                 Page::Main => {
                     // 1. Unité d'angle
                     let angle_opts = [
-                        lang.tr("Radians", "Radians"),
-                                                                lang.tr("Degrés", "Degrees"),
-                                                                lang.tr("Grad", "Gradians"),
+                        s.radians,
+                                                                s.degrees,
+                                                                s.gradians,
                     ];
                     let angle_idx = (read_u32(setting::ANGLE_UNIT, 0) as usize) % angle_opts.len();
                     if ui
                         .list_row(
                             Icon::CircleDashed,
-                            lang.tr("Unité d'angle", "Angle measure"),
+                            s.angle_unit,
                                   angle_opts[angle_idx],
                         )
                         .clicked
@@ -158,15 +135,15 @@ fn main() -> u32 {
 
                         // 2. Format de résultat
                         let fmt_opts = [
-                            lang.tr("Décimal", "Decimal"),
-                                                                lang.tr("Scientifique", "Scientific"),
-                                                                lang.tr("Ingénieur", "Engineering"),
+                            s.decimal,
+                                                                s.scientific,
+                                                                s.engineering,
                         ];
                         let fmt_idx = (read_u32(setting::DISPLAY_MODE, 0) as usize) % fmt_opts.len();
                         if ui
                             .list_row(
                                 Icon::CircleDashed,
-                                lang.tr("Format résultat", "Result format"),
+                                s.result_format,
                                       fmt_opts[fmt_idx],
                             )
                             .clicked
@@ -180,7 +157,7 @@ fn main() -> u32 {
                             if ui
                                 .list_row(
                                     Icon::CircleDashed,
-                                    lang.tr("Chiffres signif.", "Significant figs"),
+                                    s.precision,
                                           &prec_val,
                                 )
                                 .clicked
@@ -192,15 +169,15 @@ fn main() -> u32 {
 
                                 // 4. Format d'écriture
                                 let input_opts = [
-                                    lang.tr("Naturelle", "Natural"),
-                                                                lang.tr("En ligne", "Linear"),
+                                    s.natural,
+                                                                s.linear,
                                 ];
                                 let input_idx =
                                 (read_u32(setting::INPUT_FORMAT, 0) as usize) % input_opts.len();
                                 if ui
                                     .list_row(
                                         Icon::CircleDashed,
-                                        lang.tr("Format écriture", "Input format"),
+                                        s.input_format,
                                               input_opts[input_idx],
                                     )
                                     .clicked
@@ -211,16 +188,16 @@ fn main() -> u32 {
 
                                     // 5. Forme complexe
                                     let cplx_opts = [
-                                        lang.tr("Réel", "Real"),
-                                                                lang.tr("Algébrique", "Cartesian"),
-                                                                lang.tr("Exponentielle", "Polar"),
+                                        s.real,
+                                                                s.cartesian,
+                                                                s.polar,
                                     ];
                                     let cplx_idx =
                                     (read_u32(setting::COMPLEX_FORMAT, 0) as usize) % cplx_opts.len();
                                     if ui
                                         .list_row(
                                             Icon::CircleDashed,
-                                            lang.tr("Forme complexe", "Complex format"),
+                                            s.complex_format,
                                                   cplx_opts[cplx_idx],
                                         )
                                         .clicked
@@ -231,26 +208,26 @@ fn main() -> u32 {
 
                                         // 6. Thème clair / sombre
                                         let light = librecalc_abi::setting(setting::THEME) == Ok(1);
-                                        ui.toggle(lang.tr("Thème clair", "Light theme"), light)
+                                        ui.toggle(s.light_theme, light)
                                         .on_change(|light| {
                                             let _ = librecalc_abi::set_setting(setting::THEME, light.into());
                                         });
 
                                         // 7. Luminosité (Slider)
                                         let bright = get_brightness();
-                                        ui.slider(lang.tr("Luminosité", "Brightness"), bright, 15)
+                                        ui.slider(s.brightness, bright, 15)
                                         .on_change(|new_val| {
                                             let clamped = new_val.clamp(1, 15) as u32;
                                             let _ = librecalc_abi::set_setting(setting::BRIGHTNESS, clamped);
                                         });
 
                                         // 8. Police Python
-                                        let py_opts = [lang.tr("Grand", "Large"), lang.tr("Petit", "Small")];
+                                        let py_opts = [s.large, s.small];
                                         let py_idx = (read_u32(setting::PYTHON_FONT, 0) as usize) % py_opts.len();
                                         if ui
                                             .list_row(
                                                 Icon::CircleDashed,
-                                                lang.tr("Police Python", "Python font"),
+                                                s.python_font,
                                                       py_opts[py_idx],
                                             )
                                             .clicked
@@ -260,21 +237,12 @@ fn main() -> u32 {
                                             }
 
                                             // 9. Langue
-                                            let lang_label = match lang {
-                                                Lang::Fr => "Français",
-                                                Lang::En => "English",
-                                            };
                                             if ui
-                                                .list_row(
-                                                    Icon::CircleDashed,
-                                                    lang.tr("Langue", "Language"),
-                                                          lang_label,
-                                                )
+                                                .list_row(Icon::CircleDashed, s.language, lang.native_name())
                                                 .clicked
-                                                {
-                                                    let next = if lang == Lang::Fr { 1 } else { 0 };
-                                                    let _ = librecalc_abi::set_setting(setting::LANGUAGE, next);
-                                                }
+                                            {
+                                                let _ = lang.next().save();
+                                            }
 
                                                 // Heure (RTC)
                                                 let raw_time = librecalc_abi::get_time().unwrap_or(0);
@@ -284,7 +252,7 @@ fn main() -> u32 {
                                                 if ui
                                                     .list_row(
                                                         Icon::CircleDashed,
-                                                        lang.tr("Heure", "Time"),
+                                                        s.time,
                                                               &time_str,
                                                     )
                                                     .clicked
@@ -294,14 +262,14 @@ fn main() -> u32 {
 
                                                 // 10. Mode examen
                                                 let exam_status = if exam_active {
-                                                    lang.tr("Activé", "Active")
+                                                    s.exam_on
                                                 } else {
-                                                    lang.tr("Désactivé", "Off")
+                                                    s.exam_off
                                                 };
                                                 if ui
                                                     .list_row(
                                                         Icon::CircleDashed,
-                                                        lang.tr("Mode examen", "Exam mode"),
+                                                        s.exam_mode,
                                                               exam_status,
                                                     )
                                                     .clicked
@@ -313,7 +281,7 @@ fn main() -> u32 {
                                                         if ui
                                                             .list_row(
                                                                 Icon::CircleDashed,
-                                                                lang.tr("À propos", "About"),
+                                                                s.about,
                                                                       "LibreCalc",
                                                             )
                                                             .clicked
@@ -322,7 +290,7 @@ fn main() -> u32 {
                                                             }
 
                                                             if ui
-                                                                .button(lang.tr("Éteindre", "Shut down"))
+                                                                .button(s.power_off)
                                                                 .clicked
                                                             {
                                                                 let _ = librecalc_abi::power_off();
@@ -330,10 +298,7 @@ fn main() -> u32 {
                 }
 
                 Page::Precision => {
-                    ui.text(lang.tr(
-                        "Entrez une valeur entre 1 et 14 :",
-                        "Enter a value between 1 and 14:",
-                    ))
+                    ui.text(s.precision_prompt)
                     .font(Font::Body);
 
                     ui.text_field("1..14", &precision_input)
@@ -343,15 +308,12 @@ fn main() -> u32 {
                     });
 
                     if precision_error {
-                        ui.text(lang.tr(
-                            "Valeur invalide : choisissez un entier de 1 à 14.",
-                            "Invalid value: enter an integer from 1 to 14.",
-                        ))
+                        ui.text(s.precision_invalid)
                         .font(Font::Small)
                         .color(danger);
                     }
 
-                    if ui.button(lang.tr("Valider", "Confirm")).clicked {
+                    if ui.button(s.confirm).clicked {
                         match parse_precision_safe(&precision_input) {
                             Some(valid) => {
                                 let _ =
@@ -364,7 +326,7 @@ fn main() -> u32 {
                         }
                     }
 
-                    if ui.button(lang.tr("Annuler", "Cancel")).clicked {
+                    if ui.button(s.cancel).clicked {
                         precision_error = false;
                         page = Page::Main;
                     }
@@ -375,8 +337,8 @@ fn main() -> u32 {
                     let raw_time = librecalc_abi::get_time().unwrap_or(0);
                     let h = (raw_time >> 16) & 0xFF;
                     let m = (raw_time >> 8) & 0xFF;
-                    let s = raw_time & 0xFF;
-                    let full_time = format!("{:02}:{:02}:{:02}", h, m, s);
+                    let sec = raw_time & 0xFF;
+                    let full_time = format!("{:02}:{:02}:{:02}", h, m, sec);
 
                     // Carte d'affichage de l'heure actuelle
                     ui.row()
@@ -385,7 +347,7 @@ fn main() -> u32 {
                     .padding(12, 8)
                     .align(Align::Center)
                     .show(|ui| {
-                        ui.text(lang.tr("Heure actuelle", "Current time"))
+                        ui.text(s.current_time)
                         .font(Font::BodyStrong)
                         .grow(1);
                         ui.text(&full_time).font(Font::BodyStrong).color(accent);
@@ -394,12 +356,12 @@ fn main() -> u32 {
                     // Ligne 1 : Heures (-1h / +1h)
                     ui.row().gap(6).show(|ui| {
                         ui.column().grow(1).show(|ui| {
-                            if ui.button(lang.tr("- 1 h", "- 1 h")).clicked {
+                            if ui.button("- 1 h").clicked {
                                 let _ = librecalc_abi::set_time((h + 23) % 24, m, 0);
                             }
                         });
                         ui.column().grow(1).show(|ui| {
-                            if ui.button(lang.tr("+ 1 h", "+ 1 h")).clicked {
+                            if ui.button("+ 1 h").clicked {
                                 let _ = librecalc_abi::set_time((h + 1) % 24, m, 0);
                             }
                         });
@@ -408,12 +370,12 @@ fn main() -> u32 {
                     // Ligne 2 : Dizaines de minutes (-10 min / +10 min)
                     ui.row().gap(6).show(|ui| {
                         ui.column().grow(1).show(|ui| {
-                            if ui.button(lang.tr("- 10 min", "- 10 min")).clicked {
+                            if ui.button("- 10 min").clicked {
                                 let _ = librecalc_abi::set_time(h, (m + 50) % 60, 0);
                             }
                         });
                         ui.column().grow(1).show(|ui| {
-                            if ui.button(lang.tr("+ 10 min", "+ 10 min")).clicked {
+                            if ui.button("+ 10 min").clicked {
                                 let _ = librecalc_abi::set_time(h, (m + 10) % 60, 0);
                             }
                         });
@@ -422,18 +384,18 @@ fn main() -> u32 {
                     // Ligne 3 : Minutes (-1 min / +1 min)
                     ui.row().gap(6).show(|ui| {
                         ui.column().grow(1).show(|ui| {
-                            if ui.button(lang.tr("- 1 min", "- 1 min")).clicked {
+                            if ui.button("- 1 min").clicked {
                                 let _ = librecalc_abi::set_time(h, (m + 59) % 60, 0);
                             }
                         });
                         ui.column().grow(1).show(|ui| {
-                            if ui.button(lang.tr("+ 1 min", "+ 1 min")).clicked {
+                            if ui.button("+ 1 min").clicked {
                                 let _ = librecalc_abi::set_time(h, (m + 1) % 60, 0);
                             }
                         });
                     });
 
-                    if ui.button(lang.tr("Retour", "Back")).clicked {
+                    if ui.button(s.back).clicked {
                         page = Page::Main;
                     }
                 }
@@ -453,37 +415,31 @@ fn main() -> u32 {
                         .background(if led_on { danger } else { secondary })
                         .show(|_| {});
                         ui.text(if exam_active {
-                            lang.tr("LED Examen : Clignotement actif", "Exam LED: Blinking")
+                            s.exam_led_on
                         } else {
-                            lang.tr("LED Examen : Éteinte", "Exam LED: Off")
+                            s.exam_led_off
                         })
                         .font(Font::BodyStrong)
                         .grow(1);
                     });
 
                     ui.text(if exam_active {
-                        lang.tr(
-                            "Branchez la calculatrice à un ordinateur pour quitter le mode examen.",
-                            "Connect the calculator to a computer to leave exam mode.",
-                        )
+                        s.exam_leave_hint
                     } else {
-                        lang.tr(
-                            "La calculatrice redémarre. Seules les applications autorisées restent disponibles, et seul un ordinateur peut désactiver le mode examen.",
-                            "The calculator restarts. Only allowed apps stay available, and only a computer can turn exam mode off.",
-                        )
+                        s.exam_enter_hint
                     })
                     .font(Font::Small)
                     .color(secondary);
 
                     if !exam_active
                         && ui
-                            .button(lang.tr("Activer le mode examen", "Enable exam mode"))
+                            .button(s.enable_exam)
                             .clicked
                     {
                         confirm_exam = true;
                     }
 
-                    if ui.button(lang.tr("Retour", "Back")).clicked {
+                    if ui.button(s.back).clicked {
                         page = Page::Main;
                     }
                 }
@@ -493,7 +449,7 @@ fn main() -> u32 {
                     if ui
                         .list_row(
                             Icon::CircleDashed,
-                            lang.tr("Contributeurs", "Contributors"),
+                            s.contributors,
                                   &format!("{}", CONTRIBUTORS.len()),
                         )
                         .clicked
@@ -521,9 +477,9 @@ fn main() -> u32 {
                         let rows = [
                             ("LibreCalc OS", os_ver),
                                                                 ("ABI", abi_ver),
-                                                                (lang.tr("Modèle", "Hardware"), "NumWorks N0120"),
-                                                                (lang.tr("Batterie", "Battery"), &bat_str),
-                                                                (lang.tr("Activité", "Uptime"), &uptime_str),
+                                                                (s.hardware, "NumWorks N0120"),
+                                                                (s.battery, &bat_str),
+                                                                (s.uptime, &uptime_str),
                         ];
 
                         for (k, v) in rows {
@@ -538,7 +494,7 @@ fn main() -> u32 {
                             });
                         }
 
-                        if ui.button(lang.tr("Retour", "Back")).clicked {
+                        if ui.button(s.back).clicked {
                             page = Page::Main;
                         }
                 }
@@ -557,14 +513,14 @@ fn main() -> u32 {
                                 ui.text(contrib.github)
                                 .font(Font::BodyStrong)
                                 .color(accent);
-                                ui.text(lang.tr(contrib.role_fr, contrib.role_en))
+                                ui.text(contrib.role)
                                 .font(Font::Small)
                                 .color(secondary);
                             });
                         });
                     }
 
-                    if ui.button(lang.tr("Retour", "Back")).clicked {
+                    if ui.button(s.back).clicked {
                         page = Page::About;
                     }
                 }
@@ -572,13 +528,10 @@ fn main() -> u32 {
         });
 
         if confirm_exam {
-            let message = lang.tr(
-                "Seul un ordinateur pourra le désactiver.",
-                "Only a computer can turn it off again.",
-            );
-            let buttons = [lang.tr("Annuler", "Cancel"), lang.tr("Activer", "Enable")];
+            let message = s.exam_confirm_message;
+            let buttons = [s.cancel, s.enable];
             ui.dialog(
-                lang.tr("Activer le mode examen ?", "Enable exam mode?"),
+                s.exam_confirm_title,
                 message,
                 &buttons,
             )

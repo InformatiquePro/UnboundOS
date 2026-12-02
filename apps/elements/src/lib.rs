@@ -2,6 +2,7 @@
 #![no_std]
 
 mod data;
+mod strings;
 
 use core::fmt::{self, Write};
 use data::{ELEMENTS, Element, Family, unpack};
@@ -9,7 +10,7 @@ use graphite_ui::{Align, Font, Icon, Ui, color::*};
 use librecalc_abi::Key;
 
 librecalc_abi::app!(
-    "Elements",
+    strings::APP_NAMES,
     main,
     graphite_ui::app_icon(Icon::CircleDashed, SKY_500),
     EXAM
@@ -160,13 +161,14 @@ fn render(ui: &mut Ui, state: &mut State) {
 }
 
 fn render_table(ui: &mut Ui, state: &mut State) {
+    let s = strings::get();
     let el = &ELEMENTS[state.selected];
     let mut header = StackBuf::<64>::new();
     let _ = write!(
         header,
         "Z={} {} ({}) - {} g/mol",
         el.z,
-        unpack(&el.name),
+        s.name(el),
         unpack(&el.symbol),
         unpack(&el.molar_mass)
     );
@@ -219,9 +221,9 @@ fn render_table(ui: &mut Ui, state: &mut State) {
             .gap(6)
             .align(Align::Center)
             .show(|ui| {
-                ui.text(el.family.label()).color(SKY_400).font(Font::Small);
+                ui.text(s.family(el.family)).color(SKY_400).font(Font::Small);
                 ui.spacer();
-                ui.text("OK: Fiche  Fleches: Naviguer")
+                ui.text(s.table_hint)
                     .color(NEUTRAL_400)
                     .font(Font::Small);
             });
@@ -245,11 +247,12 @@ fn info_row(ui: &mut Ui, label: &str, value: &str) {
 }
 
 fn render_details(ui: &mut Ui, el: &Element) {
+    let s = strings::get();
     let mut title = StackBuf::<64>::new();
     let _ = write!(
         title,
         "{} ({}) - Z={}",
-        unpack(&el.name),
+        s.name(el),
         unpack(&el.symbol),
         el.z
     );
@@ -265,40 +268,40 @@ fn render_details(ui: &mut Ui, el: &Element) {
         .show(|ui| {
             buf.len = 0;
             let _ = write!(buf, "{}", el.z);
-            info_row(ui, "Z (Numero atomique)", buf.as_str());
+            info_row(ui, s.atomic_number, buf.as_str());
 
             buf.len = 0;
             let _ = write!(buf, "{}", el.a);
-            info_row(ui, "A (Nombre de masse)", buf.as_str());
+            info_row(ui, s.mass_number, buf.as_str());
 
             buf.len = 0;
             let _ = write!(buf, "{} g.mol⁻¹", unpack(&el.molar_mass));
-            info_row(ui, "M (Masse molaire)", buf.as_str());
+            info_row(ui, s.molar_mass, buf.as_str());
 
-            info_row(ui, "CE (Config. electronique)", unpack(&el.config));
-            info_row(ui, "χ (Electronegativite)", unpack(&el.electronegativity));
-            info_row(ui, "Groupe", el.family.label());
-            info_row(ui, "r (Rayon atomique)", unpack(&el.radius));
-            info_row(ui, "Etat", unpack(&el.state));
-            info_row(ui, "Tfus (Fusion)", unpack(&el.t_fus));
-            info_row(ui, "Tebu (Ebullition)", unpack(&el.t_ebu));
+            info_row(ui, s.configuration, unpack(&el.config));
+            info_row(ui, s.electronegativity, unpack(&el.electronegativity));
+            info_row(ui, s.family, s.family(el.family));
+            info_row(ui, s.radius, unpack(&el.radius));
+            info_row(ui, s.state, s.state(el.state));
+            info_row(ui, s.melting, unpack(&el.t_fus));
+            info_row(ui, s.boiling, unpack(&el.t_ebu));
 
             buf.len = 0;
             let _ = write!(buf, "{} g.cm⁻³", unpack(&el.density));
-            info_row(ui, "ρ (Masse volumique)", buf.as_str());
+            info_row(ui, s.density, buf.as_str());
 
             buf.len = 0;
             let _ = write!(buf, "{} J.mol⁻¹", unpack(&el.e_ea));
-            info_row(ui, "Eea (Affinite elect.)", buf.as_str());
+            info_row(ui, s.electron_affinity, buf.as_str());
 
-            info_row(ui, "Ei (Ionisation)", unpack(&el.e_i));
+            info_row(ui, s.ionisation, unpack(&el.e_i));
 
             ui.divider();
             ui.column().padding(4, 4).show(|ui| {
-                ui.text("Valeurs donnees pour T = 0 °C et P = 1 atm")
+                ui.text(s.conditions)
                     .color(NEUTRAL_400)
                     .font(Font::Small);
-                ui.text("(masse volumique et pression pour temperature ambiante).")
+                ui.text(s.conditions_note)
                     .color(NEUTRAL_400)
                     .font(Font::Small);
             });

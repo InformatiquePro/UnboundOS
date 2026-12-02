@@ -5,6 +5,8 @@
 
 use std::{fmt::Write, fs};
 
+include!("../tools/i18n.rs");
+
 /// (name, weight, size in px). This order is `Font`'s.
 const FONTS: [(&str, &str, f32); 7] = [
     ("Small", "Medium", 11.0),
@@ -80,6 +82,7 @@ fn rasterize(path: &str, size: f32, characters: impl Iterator<Item = char>) -> S
 }
 
 fn main() {
+    generate_strings("ui");
     let mut out = String::new();
     let names: Vec<&str> = FONTS.iter().map(|font| font.0).collect();
     writeln!(

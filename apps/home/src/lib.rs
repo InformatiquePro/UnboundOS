@@ -5,9 +5,11 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 use graphite_ui::{Align, Font, Icon, color::*};
-use librecalc_abi::AppHeader;
+use librecalc_abi::{AppHeader, Lang};
 
-librecalc_abi::app!("Home", main, 0, EXAM);
+mod strings;
+
+librecalc_abi::app!(strings::APP_NAMES, main, 0, EXAM);
 
 fn main() -> u32 {
     let mut headers = [0; 64];
@@ -22,11 +24,12 @@ fn main() -> u32 {
     .collect();
 
     graphite_ui::run(|ui| {
+        let lang = Lang::current();
         let surface = ui.theme.surface;
         ui.status_bar("LibreCalc");
         ui.column().scroll().grow(1).padding(10, 4).show(|ui| {
             if apps.is_empty() {
-                ui.text("No apps installed??");
+                ui.text(lang.pick(&strings::STRINGS).no_apps);
             }
             ui.grid(3).gap(8).show(|ui| {
                 for app in &apps {
@@ -44,7 +47,7 @@ fn main() -> u32 {
                             .size(24)
                             .color(WHITE);
                         });
-                        ui.text(app.name()).font(Font::BodyStrong);
+                        ui.text(app.name_in(lang)).font(Font::BodyStrong);
                     });
                     if response.clicked {
                         let _ = ui.launch(app.address());
