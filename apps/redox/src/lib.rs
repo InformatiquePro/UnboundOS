@@ -112,7 +112,7 @@ fn render_app(ui: &mut Ui, state: &mut State) {
             ui.set_focus(0);
         });
 
-        // 3. Affichage des resultats
+        // 3. Affichage des resultats (cartes focusables pour permettre le defilement)
         match &state.result {
             Ok(res) => {
                 section_card(ui, s.pairs, accent, |ui| {
@@ -142,6 +142,7 @@ fn render_app(ui: &mut Ui, state: &mut State) {
             }
             Err(err) => {
                 ui.row()
+                .focusable()
                 .background(surface)
                 .radius(10)
                 .padding(10, 8)
@@ -163,6 +164,7 @@ fn render_app(ui: &mut Ui, state: &mut State) {
 fn section_card(ui: &mut Ui, title: &str, badge_color: u16, content: impl FnOnce(&mut Ui)) {
     let surface = ui.theme.surface;
     ui.column()
+    .focusable()
     .background(surface)
     .radius(10)
     .padding(10, 8)
