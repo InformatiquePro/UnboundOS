@@ -47,12 +47,20 @@ pub fn format_expr(ctx: &MathContext, id: ExprId, out: &mut [u8]) -> usize {
 }
 
 #[inline]
-pub fn eval_exact(ctx: &MathContext, id: ExprId, settings: &EvalSettings) -> Result<Scalar, MathErr> {
+pub fn eval_exact(
+    ctx: &MathContext,
+    id: ExprId,
+    settings: &EvalSettings,
+) -> Result<Scalar, MathErr> {
     unsafe { ((*TABLE).eval_exact)(ctx, id, settings) }
 }
 
 #[inline]
-pub fn eval_approx(ctx: &MathContext, id: ExprId, settings: &EvalSettings) -> Result<Scalar, MathErr> {
+pub fn eval_approx(
+    ctx: &MathContext,
+    id: ExprId,
+    settings: &EvalSettings,
+) -> Result<Scalar, MathErr> {
     unsafe { ((*TABLE).eval_approx)(ctx, id, settings) }
 }
 
@@ -87,7 +95,14 @@ pub fn compile(ctx: &MathContext, id: ExprId, out: &mut CompiledFn) -> Result<()
 }
 
 #[inline]
-pub fn run_f64(ctx: &MathContext, func: &CompiledFn, x: f64, y: f64, n: f64, angle: AngleMode) -> f64 {
+pub fn run_f64(
+    ctx: &MathContext,
+    func: &CompiledFn,
+    x: f64,
+    y: f64,
+    n: f64,
+    angle: AngleMode,
+) -> f64 {
     unsafe { ((*TABLE).run_f64)(ctx, func, x, y, n, angle) }
 }
 
@@ -97,7 +112,13 @@ pub fn run_seq(ctx: &MathContext, func: &CompiledFn, u_prev: f64, u_prev2: f64, 
 }
 
 #[inline]
-pub fn num_derivative(ctx: &MathContext, func: &CompiledFn, x: f64, order: u8, angle: AngleMode) -> f64 {
+pub fn num_derivative(
+    ctx: &MathContext,
+    func: &CompiledFn,
+    x: f64,
+    order: u8,
+    angle: AngleMode,
+) -> f64 {
     unsafe { ((*TABLE).num_derivative)(ctx, func, x, order, angle) }
 }
 
@@ -107,12 +128,25 @@ pub fn num_integral(ctx: &MathContext, func: &CompiledFn, a: f64, b: f64, angle:
 }
 
 #[inline]
-pub fn find_root(ctx: &MathContext, func: &CompiledFn, a: f64, b: f64, angle: AngleMode) -> Option<f64> {
+pub fn find_root(
+    ctx: &MathContext,
+    func: &CompiledFn,
+    a: f64,
+    b: f64,
+    angle: AngleMode,
+) -> Option<f64> {
     unsafe { ((*TABLE).find_root)(ctx, func, a, b, angle) }
 }
 
 #[inline]
-pub fn find_extremum(ctx: &MathContext, func: &CompiledFn, a: f64, b: f64, find_max: bool, angle: AngleMode) -> Option<f64> {
+pub fn find_extremum(
+    ctx: &MathContext,
+    func: &CompiledFn,
+    a: f64,
+    b: f64,
+    find_max: bool,
+    angle: AngleMode,
+) -> Option<f64> {
     unsafe { ((*TABLE).find_extremum)(ctx, func, a, b, find_max, angle) }
 }
 
@@ -122,12 +156,23 @@ pub fn solve_poly(coeffs: &[f64], roots_out: &mut [Scalar; 3]) -> usize {
 }
 
 #[inline]
-pub fn solve_linear(rows: u8, cols: u8, aug_matrix: &[f64], sol_out: &mut [f64; 8]) -> Result<u8, MathErr> {
+pub fn solve_linear(
+    rows: u8,
+    cols: u8,
+    aug_matrix: &[f64],
+    sol_out: &mut [f64; 8],
+) -> Result<u8, MathErr> {
     unsafe { ((*TABLE).solve_linear)(rows, cols, aug_matrix, sol_out) }
 }
 
 #[inline]
-pub fn mat_mul(a_rc: (u8, u8), a: &[f64], b_rc: (u8, u8), b: &[f64], out: &mut [f64; 64]) -> Result<(u8, u8), MathErr> {
+pub fn mat_mul(
+    a_rc: (u8, u8),
+    a: &[f64],
+    b_rc: (u8, u8),
+    b: &[f64],
+    out: &mut [f64; 64],
+) -> Result<(u8, u8), MathErr> {
     unsafe { ((*TABLE).mat_mul)(a_rc, a, b_rc, b, out) }
 }
 
@@ -207,6 +252,10 @@ pub fn register_cas_backend(ctx: &mut MathContext, backend: ExternalCasFn) {
 }
 
 #[inline]
-pub fn eval_cas_raw(ctx: &mut MathContext, input: &str, out_buf: &mut [u8]) -> Result<usize, MathErr> {
+pub fn eval_cas_raw(
+    ctx: &mut MathContext,
+    input: &str,
+    out_buf: &mut [u8],
+) -> Result<usize, MathErr> {
     unsafe { ((*TABLE).eval_cas_raw)(ctx, input, out_buf) }
 }

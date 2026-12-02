@@ -105,7 +105,11 @@ macro_rules! syscall_definitions {
                 if key == librecalc_abi::setting::EXAM_MODE {
                     return Err(Error::EACCES);
                 }
-                crate::settings::set(key, value)
+                crate::settings::set(key, value)?;
+                if key == librecalc_abi::setting::BRIGHTNESS {
+                    crate::keyboard::set_brightness(value);
+                }
+                Ok(())
             }
             0x52 => fn enter_exam() -> () {
                 crate::settings::set(librecalc_abi::setting::EXAM_MODE, 1)?;

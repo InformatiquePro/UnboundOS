@@ -43,15 +43,12 @@ pub fn current() -> Option<(u32, Process)> {
 unsafe extern "C" {
     #[link_name = "__app_header"]
     static BOOT: AppHeader;
-    /// End of the apps bundled with this firmware, from build.rs.
     static __apps_end: u8;
 }
 
-/// In exam mode, only apps bundled with the firmware that carry the EXAM flag run.
 pub fn allowed(app: &AppHeader) -> bool {
     crate::settings::get(librecalc_abi::setting::EXAM_MODE) != 1
-        || app.flags & librecalc_abi::app::EXAM != 0
-            && app.address() < &raw const __apps_end as u32
+        || app.flags & librecalc_abi::app::EXAM != 0 && app.address() < &raw const __apps_end as u32
 }
 
 pub fn init() {
@@ -126,7 +123,6 @@ pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
         let _ = memory::free(id, process.globals);
         (process.state, process.globals) = (State::Running, 0);
         memory::map_pages(id);
-        // Its launch call (from when it was saved) returns 0.
         let registers = frame(process.stack_ptr);
         unsafe {
             registers.write(0);
@@ -288,7 +284,7 @@ unsafe extern "C" {
 
 extern "C" fn fault() -> usize {
     let scb = unsafe { &*SCB::PTR };
-    unsafe { scb.cfsr.write(scb.cfsr.read()) }; 
+    unsafe { scb.cfsr.write(scb.cfsr.read()) };
     let (id, _) = current().expect("app fault without a process");
     exit(id, Err(Error::EFAULT))
 }

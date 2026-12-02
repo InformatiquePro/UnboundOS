@@ -32,7 +32,7 @@ pub mod setting {
     pub const PYTHON_FONT: u32 = 6;
     /// 0 = Français, 1 = English
     pub const LANGUAGE: u32 = 7;
-    /// Luminosité (0..=100, 0 = défaut 80)
+    /// Luminosité (1..=15, 0 = défaut 8)
     pub const BRIGHTNESS: u32 = 8;
     /// 0 = Désactivé, 1 = Activé (Mode examen démo)
     pub const EXAM_MODE: u32 = 9;

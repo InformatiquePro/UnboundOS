@@ -53,12 +53,8 @@ fn get_precision() -> u32 {
 }
 
 fn get_brightness() -> i16 {
-    let raw = read_u32(setting::BRIGHTNESS, 80);
-    if raw == 0 {
-        80
-    } else {
-        (raw.min(100)) as i16
-    }
+    let raw = read_u32(setting::BRIGHTNESS, 8);
+    if raw == 0 { 8 } else { (raw.min(15)) as i16 }
 }
 
 fn parse_precision_safe(input: &str) -> Option<u32> {
@@ -94,7 +90,6 @@ const CONTRIBUTORS: &[Contributor] = &[
         role_en: "Dev",
         avatar: include_bytes!("img/ipro.rgb565"),
     },
-
 ];
 
 fn main() -> u32 {
@@ -126,11 +121,11 @@ fn main() -> u32 {
 
         let title = match page {
             Page::Main => lang.tr("Paramètres", "Settings"),
-                     Page::Precision => lang.tr("Chiffres significatifs", "Significant figures"),
-                     Page::Time => lang.tr("Régler l'heure", "Set time"),
-                     Page::Exam => lang.tr("Mode examen", "Exam mode"),
-                     Page::About => lang.tr("À propos", "About"),
-                     Page::Contributors => lang.tr("Contributeurs", "Contributors"),
+            Page::Precision => lang.tr("Chiffres significatifs", "Significant figures"),
+            Page::Time => lang.tr("Régler l'heure", "Set time"),
+            Page::Exam => lang.tr("Mode examen", "Exam mode"),
+            Page::About => lang.tr("À propos", "About"),
+            Page::Contributors => lang.tr("Contributeurs", "Contributors"),
         };
         ui.status_bar(title);
 
@@ -138,30 +133,6 @@ fn main() -> u32 {
         let secondary = ui.theme.secondary;
         let accent = ui.theme.accent;
         let danger = 0xF800u16;
-
-        if exam_active {
-            let led_color = if led_on { danger } else { surface };
-            ui.row()
-            .background(surface)
-            .padding(10, 4)
-            .gap(8)
-            .align(Align::Center)
-            .show(|ui| {
-                ui.column()
-                .width(10)
-                .height(10)
-                .radius(5)
-                .background(led_color)
-                .show(|_| {});
-                ui.text(lang.tr(
-                    "Mode examen actif",
-                                "Exam mode active",
-                ))
-                .font(Font::Small)
-                .color(danger)
-                .grow(1);
-            });
-        }
 
         ui.column().scroll().grow(1).padding(10, 6).gap(6).show(|ui| {
             match page {
@@ -267,9 +238,9 @@ fn main() -> u32 {
 
                                         // 7. Luminosité (Slider)
                                         let bright = get_brightness();
-                                        ui.slider(lang.tr("Luminosité", "Brightness"), bright, 100)
+                                        ui.slider(lang.tr("Luminosité", "Brightness"), bright, 15)
                                         .on_change(|new_val| {
-                                            let clamped = new_val.clamp(5, 100) as u32;
+                                            let clamped = new_val.clamp(1, 15) as u32;
                                             let _ = librecalc_abi::set_setting(setting::BRIGHTNESS, clamped);
                                         });
 
@@ -606,13 +577,17 @@ fn main() -> u32 {
                 "Only a computer can turn it off again.",
             );
             let buttons = [lang.tr("Annuler", "Cancel"), lang.tr("Activer", "Enable")];
-            ui.dialog(lang.tr("Activer le mode examen ?", "Enable exam mode?"), message, &buttons)
-                .on_change(|picked| {
-                    confirm_exam = false;
-                    if picked == 1 {
-                        let _ = librecalc_abi::enter_exam();
-                    }
-                });
+            ui.dialog(
+                lang.tr("Activer le mode examen ?", "Enable exam mode?"),
+                message,
+                &buttons,
+            )
+            .on_change(|picked| {
+                confirm_exam = false;
+                if picked == 1 {
+                    let _ = librecalc_abi::enter_exam();
+                }
+            });
         }
     })
 }

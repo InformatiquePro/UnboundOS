@@ -31,31 +31,37 @@ impl Ui {
             secondary, accent, ..
         } = self.theme;
         self.row()
-        .height(22)
-        .padding(12, 3)
-        .gap(4)
-        .align(Align::Center)
-        .show(|ui| {
-            ui.text(title).font(Font::SmallStrong).color(secondary);
-            ui.spacer();
-            let lock = Key::AlphaLock.is_pressed(ui.held);
-            let modifier = match (Key::ShiftOn.is_pressed(ui.held), lock || Key::AlphaOn.is_pressed(ui.held)) {
-                (false, false) => "",
-              (true, false) => "shift",
-              (false, true) => "alpha",
-              (true, true) => "ALPHA",
-            };
-            if !modifier.is_empty() {
-                ui.text(modifier).font(Font::SmallStrong).color(accent);
-            }
-            if lock {
-                ui.icon(Icon::Lock).size(16).color(accent);
-            }
-            ui.text(&clock).font(Font::SmallStrong).color(secondary);
-            ui.text("|").font(Font::SmallStrong).color(secondary);
-            ui.text(&battery).font(Font::SmallStrong).color(secondary);
-            ui.icon(Icon::BatteryFull).size(16).color(secondary);
-        });
+            .height(22)
+            .padding(12, 3)
+            .gap(4)
+            .align(Align::Center)
+            .show(|ui| {
+                ui.text(title).font(Font::SmallStrong).color(secondary);
+                ui.spacer();
+                let lock = Key::AlphaLock.is_pressed(ui.held);
+                let modifier = match (
+                    Key::ShiftOn.is_pressed(ui.held),
+                    lock || Key::AlphaOn.is_pressed(ui.held),
+                ) {
+                    (false, false) => "",
+                    (true, false) => "shift",
+                    (false, true) => "alpha",
+                    (true, true) => "ALPHA",
+                };
+                if !modifier.is_empty() {
+                    ui.text(modifier).font(Font::SmallStrong).color(accent);
+                }
+                if lock {
+                    ui.icon(Icon::Lock).size(16).color(accent);
+                }
+                if librecalc_abi::setting(librecalc_abi::setting::EXAM_MODE) == Ok(1) {
+                    ui.icon(Icon::GraduationCap).size(16).color(accent);
+                }
+                ui.text(&clock).font(Font::SmallStrong).color(secondary);
+                ui.text("|").font(Font::SmallStrong).color(secondary);
+                ui.text(&battery).font(Font::SmallStrong).color(secondary);
+                ui.icon(Icon::BatteryFull).size(16).color(secondary);
+            });
     }
 
     pub fn hints(&mut self, hints: &[(&str, &str)]) {

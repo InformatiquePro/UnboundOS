@@ -4,8 +4,7 @@
 use core::cell::RefCell;
 use cortex_m::{interrupt::Mutex, peripheral::NVIC};
 use n0120_hardware::{
-    FAST_CPU_MHZ, USB_DEVICE_RELEASE, USB_PRODUCT, Usb, initialize_usb, serial_number,
-    usb_powered,
+    FAST_CPU_MHZ, USB_DEVICE_RELEASE, USB_PRODUCT, Usb, initialize_usb, serial_number, usb_powered,
 };
 use stm32h7::stm32h725::{Interrupt, interrupt};
 use synopsys_usb_otg::UsbBus;
@@ -18,7 +17,6 @@ use usbd_dfu::{DFUClass, DFUManifestationError, DFUMemError, DFUMemIO};
 struct Device {
     usb: UsbDevice<'static, UsbBus<Usb>>,
     dfu: DFUClass<UsbBus<Usb>, Locked>,
-    /// A host gave us an address since USB power last came on; a charger never does.
     computer: bool,
 }
 
@@ -48,7 +46,6 @@ pub fn init() {
     unsafe { NVIC::unmask(Interrupt::OTG_HS) };
 }
 
-/// Whether a computer is plugged in.
 pub fn computer() -> bool {
     cortex_m::interrupt::free(|cs| {
         let mut device = DEVICE.borrow(cs).borrow_mut();
@@ -66,13 +63,14 @@ fn OTG_HS() {
         if let Some(device) = DEVICE.borrow(cs).borrow_mut().as_mut() {
             device.usb.poll(&mut [&mut device.dfu]);
             let state = device.usb.state();
-            device.computer |= matches!(state, UsbDeviceState::Addressed | UsbDeviceState::Configured);
+            device.computer |= matches!(
+                state,
+                UsbDeviceState::Addressed | UsbDeviceState::Configured
+            );
         }
     });
 }
 
-/// DFU mode's interface with upload and download turned off: the computer sees the same device
-/// as DFU mode, but nothing can be read or flashed while LibreCalc runs.
 struct Locked;
 
 impl DFUMemIO for Locked {

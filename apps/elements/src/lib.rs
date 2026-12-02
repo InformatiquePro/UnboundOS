@@ -8,7 +8,12 @@ use data::{ELEMENTS, Element, Family, unpack};
 use graphite_ui::{Align, Font, Icon, Ui, color::*};
 use librecalc_abi::Key;
 
-librecalc_abi::app!("Elements", main, graphite_ui::app_icon(Icon::CircleDashed, SKY_500), EXAM);
+librecalc_abi::app!(
+    "Elements",
+    main,
+    graphite_ui::app_icon(Icon::CircleDashed, SKY_500),
+    EXAM
+);
 
 struct StackBuf<const N: usize> {
     buf: [u8; N],
@@ -17,7 +22,10 @@ struct StackBuf<const N: usize> {
 
 impl<const N: usize> StackBuf<N> {
     const fn new() -> Self {
-        Self { buf: [0; N], len: 0 }
+        Self {
+            buf: [0; N],
+            len: 0,
+        }
     }
 
     fn as_str(&self) -> &str {
@@ -57,7 +65,9 @@ fn family_color(family: Family) -> u16 {
 }
 
 fn find_by_pos(row: u8, col: u8) -> Option<usize> {
-    ELEMENTS.iter().position(|el| el.row == row && el.col == col)
+    ELEMENTS
+        .iter()
+        .position(|el| el.row == row && el.col == col)
 }
 
 fn move_selection(selected: usize, d_row: i8, d_col: i8) -> usize {
@@ -155,10 +165,10 @@ fn render_table(ui: &mut Ui, state: &mut State) {
     let _ = write!(
         header,
         "Z={} {} ({}) - {} g/mol",
-                   el.z,
-                   unpack(&el.name),
-                   unpack(&el.symbol),
-                   unpack(&el.molar_mass)
+        el.z,
+        unpack(&el.name),
+        unpack(&el.symbol),
+        unpack(&el.molar_mass)
     );
     ui.status_bar(header.as_str());
 
@@ -169,40 +179,52 @@ fn render_table(ui: &mut Ui, state: &mut State) {
                     if let Some(idx) = find_by_pos(r, c) {
                         let item = &ELEMENTS[idx];
                         let is_sel = idx == state.selected;
-                        let bg = if is_sel { WHITE } else { family_color(item.family) };
+                        let bg = if is_sel {
+                            WHITE
+                        } else {
+                            family_color(item.family)
+                        };
                         let fg = if is_sel { BLACK } else { WHITE };
                         ui.column()
-                        .width(16)
-                        .height(18)
-                        .background(bg)
-                        .radius(2)
-                        .align(Align::Center)
-                        .show(|ui| {
-                            ui.text(unpack(&item.symbol)).color(fg).font(Font::Small);
-                        });
+                            .width(16)
+                            .height(18)
+                            .background(bg)
+                            .radius(2)
+                            .align(Align::Center)
+                            .show(|ui| {
+                                ui.text(unpack(&item.symbol)).color(fg).font(Font::Small);
+                            });
                     } else {
-                        let placeholder = if (r == 5 || r == 6) && c == 2 { "*" } else { "" };
+                        let placeholder = if (r == 5 || r == 6) && c == 2 {
+                            "*"
+                        } else {
+                            ""
+                        };
                         ui.column()
-                        .width(16)
-                        .height(18)
-                        .align(Align::Center)
-                        .show(|ui| {
-                            if !placeholder.is_empty() {
-                                ui.text(placeholder).color(NEUTRAL_400).font(Font::Small);
-                            }
-                        });
+                            .width(16)
+                            .height(18)
+                            .align(Align::Center)
+                            .show(|ui| {
+                                if !placeholder.is_empty() {
+                                    ui.text(placeholder).color(NEUTRAL_400).font(Font::Small);
+                                }
+                            });
                     }
                 }
             });
         }
 
-        ui.row().padding(2, 1).gap(6).align(Align::Center).show(|ui| {
-            ui.text(el.family.label()).color(SKY_400).font(Font::Small);
-            ui.spacer();
-            ui.text("OK: Fiche  Fleches: Naviguer")
-            .color(NEUTRAL_400)
-            .font(Font::Small);
-        });
+        ui.row()
+            .padding(2, 1)
+            .gap(6)
+            .align(Align::Center)
+            .show(|ui| {
+                ui.text(el.family.label()).color(SKY_400).font(Font::Small);
+                ui.spacer();
+                ui.text("OK: Fiche  Fleches: Naviguer")
+                    .color(NEUTRAL_400)
+                    .font(Font::Small);
+            });
     });
 }
 
@@ -227,53 +249,58 @@ fn render_details(ui: &mut Ui, el: &Element) {
     let _ = write!(
         title,
         "{} ({}) - Z={}",
-                   unpack(&el.name),
-                   unpack(&el.symbol),
-                   el.z
+        unpack(&el.name),
+        unpack(&el.symbol),
+        el.z
     );
     ui.status_bar(title.as_str());
 
     let mut buf = StackBuf::<48>::new();
 
-    ui.column().scroll().grow(1).padding(8, 4).gap(4).show(|ui| {
-        buf.len = 0;
-        let _ = write!(buf, "{}", el.z);
-        info_row(ui, "Z (Numero atomique)", buf.as_str());
+    ui.column()
+        .scroll()
+        .grow(1)
+        .padding(8, 4)
+        .gap(4)
+        .show(|ui| {
+            buf.len = 0;
+            let _ = write!(buf, "{}", el.z);
+            info_row(ui, "Z (Numero atomique)", buf.as_str());
 
-        buf.len = 0;
-        let _ = write!(buf, "{}", el.a);
-        info_row(ui, "A (Nombre de masse)", buf.as_str());
+            buf.len = 0;
+            let _ = write!(buf, "{}", el.a);
+            info_row(ui, "A (Nombre de masse)", buf.as_str());
 
-        buf.len = 0;
-        let _ = write!(buf, "{} g.mol⁻¹", unpack(&el.molar_mass));
-        info_row(ui, "M (Masse molaire)", buf.as_str());
+            buf.len = 0;
+            let _ = write!(buf, "{} g.mol⁻¹", unpack(&el.molar_mass));
+            info_row(ui, "M (Masse molaire)", buf.as_str());
 
-        info_row(ui, "CE (Config. electronique)", unpack(&el.config));
-        info_row(ui, "χ (Electronegativite)", unpack(&el.electronegativity));
-        info_row(ui, "Groupe", el.family.label());
-        info_row(ui, "r (Rayon atomique)", unpack(&el.radius));
-        info_row(ui, "Etat", unpack(&el.state));
-        info_row(ui, "Tfus (Fusion)", unpack(&el.t_fus));
-        info_row(ui, "Tebu (Ebullition)", unpack(&el.t_ebu));
+            info_row(ui, "CE (Config. electronique)", unpack(&el.config));
+            info_row(ui, "χ (Electronegativite)", unpack(&el.electronegativity));
+            info_row(ui, "Groupe", el.family.label());
+            info_row(ui, "r (Rayon atomique)", unpack(&el.radius));
+            info_row(ui, "Etat", unpack(&el.state));
+            info_row(ui, "Tfus (Fusion)", unpack(&el.t_fus));
+            info_row(ui, "Tebu (Ebullition)", unpack(&el.t_ebu));
 
-        buf.len = 0;
-        let _ = write!(buf, "{} g.cm⁻³", unpack(&el.density));
-        info_row(ui, "ρ (Masse volumique)", buf.as_str());
+            buf.len = 0;
+            let _ = write!(buf, "{} g.cm⁻³", unpack(&el.density));
+            info_row(ui, "ρ (Masse volumique)", buf.as_str());
 
-        buf.len = 0;
-        let _ = write!(buf, "{} J.mol⁻¹", unpack(&el.e_ea));
-        info_row(ui, "Eea (Affinite elect.)", buf.as_str());
+            buf.len = 0;
+            let _ = write!(buf, "{} J.mol⁻¹", unpack(&el.e_ea));
+            info_row(ui, "Eea (Affinite elect.)", buf.as_str());
 
-        info_row(ui, "Ei (Ionisation)", unpack(&el.e_i));
+            info_row(ui, "Ei (Ionisation)", unpack(&el.e_i));
 
-        ui.divider();
-        ui.column().padding(4, 4).show(|ui| {
-            ui.text("Valeurs donnees pour T = 0 °C et P = 1 atm")
-            .color(NEUTRAL_400)
-            .font(Font::Small);
-            ui.text("(masse volumique et pression pour temperature ambiante).")
-            .color(NEUTRAL_400)
-            .font(Font::Small);
+            ui.divider();
+            ui.column().padding(4, 4).show(|ui| {
+                ui.text("Valeurs donnees pour T = 0 °C et P = 1 atm")
+                    .color(NEUTRAL_400)
+                    .font(Font::Small);
+                ui.text("(masse volumique et pression pour temperature ambiante).")
+                    .color(NEUTRAL_400)
+                    .font(Font::Small);
+            });
         });
-    });
 }

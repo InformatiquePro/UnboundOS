@@ -151,14 +151,8 @@ pub struct Command {
 
 #[derive(PartialEq)]
 pub enum Shape {
-    Fill {
-        radius: u16,
-        alpha: u8,
-    },
-    Outline {
-        radius: u16,
-        alpha: u8,
-    },
+    Fill { radius: u16, alpha: u8 },
+    Outline { radius: u16, alpha: u8 },
     Text(String, Font),
     Icon(Icon),
     Image(&'static [u8], u16), // (données RGB565 little-endian, rayon des coins)
