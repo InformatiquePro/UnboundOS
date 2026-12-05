@@ -1,6 +1,6 @@
 # UnboundOS
 
-LibreCalc is an experimental, independent operating system project for the
+UnboundOS is an experimental, independent operating system project for the
 NumWorks N0120 calculator.
 UnboundOS is a fork from LibreCalc
 ## Installation
