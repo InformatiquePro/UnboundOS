@@ -6,10 +6,10 @@ extern crate alloc;
 mod strings;
 
 use alloc::format;
-use graphite_ui::{Align, Font};
+use graphite_ui::{Align, Font, Icon, color::*};
 use librecalc_abi::Key;
 
-librecalc_abi::app!(strings::APP_NAMES, main, 1, EXAM);
+librecalc_abi::app!(strings::APP_NAMES, main, graphite_ui::app_icon(Icon::Clock, SKY_500), EXAM);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {

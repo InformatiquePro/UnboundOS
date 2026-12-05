@@ -16,6 +16,12 @@ MATH_LIBRARY_BIN := $(BUILD)/librecalc-math.bin
 STATE ?= emulator/state
 APPS := home $(filter-out home,$(notdir $(wildcard apps/*)))
 BOOT ?= home
+DEV_FLAG := $(if $(filter dev,$(MAKECMDGOALS)),--features dev,)
+
+.PHONY: all dev help clean bootloader kernel flash-virtual panel run-panel emulator run visual-test visual-update
+
+dev:
+	@:
 EMULATOR_DIR ?= ../N0120-Emulator
 EMULATOR ?= $(EMULATOR_DIR)/target/dist/numworks-linux-$(shell uname -m)
 
@@ -51,7 +57,7 @@ kernel: | $(BUILD)
 	cargo build --release --package librecalc-math-library
 	$(LLD) -T tools/math-library.ld --gc-sections target/thumbv7em-none-eabihf/release/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-math.elf $(MATH_LIBRARY_BIN)
-	cargo build --release $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash)
+	cargo build --release $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash) $(if $(filter dev,$(MAKECMDGOALS)),--features librecalc-settings/dev)
 	: > $(APPS_BIN)
 	for app in $(APPS); do \
 		truncate -s %4096 $(APPS_BIN) && \
@@ -62,7 +68,7 @@ kernel: | $(BUILD)
 		cat $(BUILD)/$$app.bin >> $(APPS_BIN) || exit 1; \
 	done
 	$(OBJCOPY) --strip-all --keep-symbol=__app_header $(BUILD)/$(BOOT).elf $(BUILD)/boot.sym
-	cargo build --release --package librecalc-kernel
+	cargo build --release --package librecalc-kernel $(DEV_FLAG)
 	cp target/thumbv7em-none-eabihf/release/librecalc-kernel $(BUILD)/librecalc-kernel.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-kernel.elf $(KERNEL_BIN)
 

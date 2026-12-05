@@ -38,6 +38,17 @@ impl Dim {
     }
 
     pub fn si_label(&self) -> String {
+        match self.0 {
+            [1, 1, -2, 0, 0, 0] => return String::from("N (kg.m.s^-2)"),
+            [-1, 1, -2, 0, 0, 0] => return String::from("Pa (kg.m^-1.s^-2)"),
+            [2, 1, -2, 0, 0, 0] => return String::from("J (kg.m^2.s^-2)"),
+            [2, 1, -3, 0, 0, 0] => return String::from("W (J.s^-1)"),
+            [0, 0, -1, 0, 0, 0] => return String::from("Hz (s^-1)"),
+            [2, 1, -3, -1, 0, 0] => return String::from("V"),
+            [2, 1, -3, -2, 0, 0] => return String::from("Ohm"),
+            [0, 0, 1, 1, 0, 0] => return String::from("C"),
+            _ => {}
+        }
         const SYMS: [&str; 6] = ["m", "kg", "s", "A", "K", "mol"];
         let mut parts = Vec::new();
         for (i, &e) in self.0.iter().enumerate() {
@@ -100,13 +111,14 @@ pub struct EvalOutput {
     pub si_unit: String,
     pub si_value: String,
     pub explicit_target: Option<ConversionItem>,
+    pub input_unit_suggestions: Vec<ConversionItem>,
     pub suggestions: Vec<ConversionItem>,
 }
 
 struct UnitDef {
     sym: &'static str,
     factor: f64,
-    offset: f64, // Pour C / F -> K
+    offset: f64,
     dim: Dim,
     allow_prefix: bool,
 }
@@ -120,6 +132,8 @@ UnitDef { sym: "yd", factor: 0.9144, offset: 0.0, dim: Dim::L, allow_prefix: fal
 UnitDef { sym: "mi", factor: 1609.344, offset: 0.0, dim: Dim::L, allow_prefix: false },
 UnitDef { sym: "au", factor: 1.495978707e11, offset: 0.0, dim: Dim::L, allow_prefix: false },
 UnitDef { sym: "ly", factor: 9.46073047258e15, offset: 0.0, dim: Dim::L, allow_prefix: false },
+// Surface
+UnitDef { sym: "ha", factor: 10_000.0, offset: 0.0, dim: Dim([2, 0, 0, 0, 0, 0]), allow_prefix: false },
 // Volume
 UnitDef { sym: "L", factor: 1e-3, offset: 0.0, dim: Dim([3, 0, 0, 0, 0, 0]), allow_prefix: true },
 UnitDef { sym: "l", factor: 1e-3, offset: 0.0, dim: Dim([3, 0, 0, 0, 0, 0]), allow_prefix: true },
@@ -139,6 +153,7 @@ UnitDef { sym: "j", factor: 86400.0, offset: 0.0, dim: Dim::T, allow_prefix: fal
 UnitDef { sym: "Hz", factor: 1.0, offset: 0.0, dim: Dim([0, 0, -1, 0, 0, 0]), allow_prefix: true },
 // Force
 UnitDef { sym: "N", factor: 1.0, offset: 0.0, dim: Dim([1, 1, -2, 0, 0, 0]), allow_prefix: true },
+UnitDef { sym: "dyn", factor: 1e-5, offset: 0.0, dim: Dim([1, 1, -2, 0, 0, 0]), allow_prefix: false },
 // Pression
 UnitDef { sym: "Pa", factor: 1.0, offset: 0.0, dim: Dim([-1, 1, -2, 0, 0, 0]), allow_prefix: true },
 UnitDef { sym: "bar", factor: 1e5, offset: 0.0, dim: Dim([-1, 1, -2, 0, 0, 0]), allow_prefix: true },
@@ -180,13 +195,11 @@ const PREFIXES: &[(&str, f64)] = &[
 ];
 
 fn lookup_single_unit(name: &str) -> Option<(f64, f64, Dim)> {
-    // 1. Correspondance directe sans prefixe
     for u in UNITS {
         if u.sym == name {
             return Some((u.factor, u.offset, u.dim));
         }
     }
-    // 2. Avec prefixe SI
     for &(p_sym, p_mult) in PREFIXES {
         if let Some(rest) = name.strip_prefix(p_sym) {
             if rest.is_empty() {
@@ -209,7 +222,6 @@ pub fn parse_unit_expr(raw: &str) -> Result<(f64, f64, Dim), &'static str> {
         return Ok((1.0, 0.0, Dim::NONE));
     }
 
-    // Cas special temperature avec decalage affine (degC, degF)
     if let Some((fac, off, dim)) = lookup_single_unit(s) {
         if off != 0.0 {
             return Ok((fac, off, dim));
@@ -230,7 +242,7 @@ pub fn parse_unit_expr(raw: &str) -> Result<(f64, f64, Dim), &'static str> {
             break;
         }
         if bytes[i] == b'/' {
-            in_denom = !in_denom;
+            in_denom = true;
             i += 1;
             continue;
         }
@@ -248,7 +260,6 @@ pub fn parse_unit_expr(raw: &str) -> Result<(f64, f64, Dim), &'static str> {
             return Err("Temperature non composable");
         }
 
-        // Exposant eventuel : ^-1, -1, 2, 3...
         if i < bytes.len() && bytes[i] == b'^' {
             i += 1;
         }
@@ -262,7 +273,9 @@ pub fn parse_unit_expr(raw: &str) -> Result<(f64, f64, Dim), &'static str> {
         let mut exp_mag = 0i8;
         let mut has_digits = false;
         while i < bytes.len() && bytes[i].is_ascii_digit() {
-            exp_mag = exp_mag.saturating_mul(10).saturating_add((bytes[i] - b'0') as i8);
+            exp_mag = exp_mag
+            .saturating_mul(10)
+            .saturating_add((bytes[i] - b'0') as i8);
             has_digits = true;
             i += 1;
         }
@@ -362,21 +375,19 @@ fn tokenize(expr: &str) -> Result<Vec<Tok>, &'static str> {
                 out.push(Tok::Num(val));
             }
             c if c.is_ascii_alphabetic() => {
-                // Lit un bloc d'unite complet (ex: "mol.L-1", "km/h", "m.s^-2", "cm3")
                 let start = i;
                 while i < b.len() {
                     let ch = b[i];
                     if ch.is_ascii_alphabetic() || ch == b'.' || ch == b'^' {
                         i += 1;
                     } else if ch == b'/' {
-                        // '/' fait partie de l'unite uniquement s'il est immediatement suivi d'une lettre (ex: km/h)
                         if i + 1 < b.len() && b[i + 1].is_ascii_alphabetic() {
                             i += 1;
                         } else {
                             break;
                         }
-                    } else if ch == b'-' || ch == b'+' {
-                        // Signe d'exposant uniquement apres une lettre ou '^' (ex: L-1 ou s^-2), pas "1m+1km"
+                    } else if ch == b'-' {
+                        // Signe d'exposant negatif uniquement apres une lettre ou '^' (ex: L-1 ou s^-2)
                         let prev = b[i - 1];
                         if (prev.is_ascii_alphabetic() || prev == b'^')
                             && i + 1 < b.len()
@@ -386,8 +397,14 @@ fn tokenize(expr: &str) -> Result<Vec<Tok>, &'static str> {
                             } else {
                                 break;
                             }
+                    } else if ch == b'+' {
+                        // '+' autorise dans une unite uniquement juste apres '^' (ex: m^+2), sinon c'est une addition !
+                        if b[i - 1] == b'^' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+                            i += 1;
+                        } else {
+                            break;
+                        }
                     } else if ch.is_ascii_digit() {
-                        // Exposant colle (ex: cm3 ou L-1)
                         let prev = b[i - 1];
                         if prev.is_ascii_alphabetic()
                             || prev == b'-'
@@ -493,7 +510,6 @@ impl<'a> Parser<'a> {
         match self.peek().cloned() {
             Some(Tok::Num(n)) => {
                 self.pos += 1;
-                // Unité implicite collée juste après un nombre : "1.8 mol.L-1" ou "1km"
                 if let Some(Tok::Unit(u_str)) = self.peek().cloned() {
                     self.pos += 1;
                     let (fac, off, dim) = parse_unit_expr(&u_str)?;
@@ -518,7 +534,6 @@ impl<'a> Parser<'a> {
                 match self.peek() {
                     Some(Tok::RParen) => {
                         self.pos += 1;
-                        // Unité éventuelle après parenthèse : "(1 + 2) km"
                         if let Some(Tok::Unit(u_str)) = self.peek().cloned() {
                             self.pos += 1;
                             let (fac, off, dim) = parse_unit_expr(&u_str)?;
@@ -547,15 +562,21 @@ pub fn evaluate(input: &str, en: bool) -> Result<EvalOutput, &'static str> {
         return Err("Expression vide");
     }
 
-    // Decoupe eventuelle sur "->" ou " in " ou " en "
-    let (expr_part, target_part) = if let Some(pos) = trimmed.find("->") {
-        (&trimmed[..pos], Some(trimmed[pos + 2..].trim()))
-    } else if let Some(pos) = trimmed.find(" in ") {
-        (&trimmed[..pos], Some(trimmed[pos + 4..].trim()))
-    } else if let Some(pos) = trimmed.find(" en ") {
-        (&trimmed[..pos], Some(trimmed[pos + 4..].trim()))
+    let split = if let Some(pos) = trimmed.find("->") {
+        Some((&trimmed[..pos], trimmed[pos + 2..].trim()))
     } else {
-        (trimmed, None)
+        [" in ", " en "].into_iter().find_map(|word| {
+            let pos = trimmed.find(word)?;
+            let expr = trimmed[..pos].trim();
+            let target = trimmed[pos + word.len()..].trim();
+            let expression_ok = tokenize(expr).is_ok_and(|tokens| !tokens.is_empty());
+            let target_ok = !target.is_empty() && parse_unit_expr(target).is_ok();
+            (expression_ok && target_ok).then_some((expr, target))
+        })
+    };
+    let (expr_part, target_part) = match split {
+        Some((expr, target)) => (expr, Some(target)),
+        None => (trimmed, None),
     };
 
     let toks = tokenize(expr_part)?;
@@ -590,26 +611,52 @@ pub fn evaluate(input: &str, en: bool) -> Result<EvalOutput, &'static str> {
         None
     };
 
-    let suggestions = build_suggestions(qty);
+    // Suggestions prioritaires a partir des unites presentes dans l'expression (ex: "48m + 8km" -> m et km)
+    let mut input_unit_suggestions = Vec::new();
+    let mut seen_units: Vec<String> = Vec::new();
+    for tok in &toks {
+        if let Tok::Unit(u_str) = tok {
+            if seen_units.iter().any(|s| s == u_str) {
+                continue;
+            }
+            if let Ok((fac, off, u_dim)) = parse_unit_expr(u_str) {
+                if u_dim == qty.dim {
+                    seen_units.push(u_str.clone());
+                    let v = if off != 0.0 {
+                        (qty.val - off) / fac
+                    } else {
+                        qty.val / fac
+                    };
+                    input_unit_suggestions.push(ConversionItem {
+                        unit_label: u_str.clone(),
+                                                formatted_val: format_f64(v),
+                    });
+                }
+            }
+        }
+    }
+
+    let suggestions = build_suggestions(qty, &seen_units);
 
     Ok(EvalOutput {
         dim_name: qty.dim.name(en),
        si_unit: qty.dim.si_label(),
        si_value: format_f64(qty.val),
        explicit_target,
+       input_unit_suggestions,
        suggestions,
     })
 }
 
-fn build_suggestions(qty: Quantity) -> Vec<ConversionItem> {
+fn build_suggestions(qty: Quantity, already_shown: &[String]) -> Vec<ConversionItem> {
     let candidates: &[&str] = match qty.dim.0 {
         [1, 0, 0, 0, 0, 0] => &["mm", "cm", "m", "km", "in", "ft", "mi"],
-        [2, 0, 0, 0, 0, 0] => &["mm2", "cm2", "m2", "km2"],
-        [3, 0, 0, 0, 0, 0] => &["uL", "mL", "cL", "L", "m3"],
+        [2, 0, 0, 0, 0, 0] => &["mm2", "cm2", "m2", "ha", "km2"],
+        [3, 0, 0, 0, 0, 0] => &["uL", "mL", "cL", "dL", "L", "cm3", "m3"],
         [0, 1, 0, 0, 0, 0] => &["mg", "g", "kg", "t", "oz", "lb"],
         [0, 0, 1, 0, 0, 0] => &["ms", "s", "min", "h", "d"],
         [1, 0, -1, 0, 0, 0] => &["m/s", "km/h", "cm/s", "mi/h"],
-        [1, 1, -2, 0, 0, 0] => &["mN", "N", "kN"],
+        [1, 1, -2, 0, 0, 0] => &["mN", "N", "daN", "kN"],
         [-1, 1, -2, 0, 0, 0] => &["Pa", "hPa", "kPa", "bar", "atm", "mmHg"],
         [2, 1, -2, 0, 0, 0] => &["mJ", "J", "kJ", "cal", "kcal", "Wh", "kWh", "eV"],
         [2, 1, -3, 0, 0, 0] => &["mW", "W", "kW", "MW"],
@@ -623,6 +670,9 @@ fn build_suggestions(qty: Quantity) -> Vec<ConversionItem> {
 
     let mut out = Vec::new();
     for &u in candidates {
+        if already_shown.iter().any(|s| s == u) {
+            continue;
+        }
         if let Ok((fac, off, _)) = parse_unit_expr(u) {
             let v = if off != 0.0 {
                 (qty.val - off) / fac
@@ -638,7 +688,7 @@ fn build_suggestions(qty: Quantity) -> Vec<ConversionItem> {
     out
 }
 
-/// Formatage propre sans dependance std (jusqu'a 6 chiffres significatifs ou notation scientifique)
+/// Formatage propre sans dependance std
 pub fn format_f64(x: f64) -> String {
     if x.is_nan() {
         return String::from("NaN");
@@ -653,7 +703,6 @@ pub fn format_f64(x: f64) -> String {
     let sign = if x < 0.0 { "-" } else { "" };
     let mut v = x.abs();
 
-    // Notation scientifique pour tres grands ou tres petits nombres
     if v >= 1e7 || v < 1e-4 {
         let mut exp: i32 = 0;
         while v >= 10.0 {
@@ -675,7 +724,6 @@ pub fn format_f64(x: f64) -> String {
         }
     }
 
-    // Format decimal standard avec nettoyage des zeros inutiles
     let scaled = (v * 1_000_000.0 + 0.5) as u64;
     let int_part = scaled / 1_000_000;
     let frac_part = scaled % 1_000_000;

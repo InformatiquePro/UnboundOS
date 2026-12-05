@@ -58,6 +58,7 @@ enum Modal {
 
 struct State {
     equation: String,
+    cursor: usize,
     result: Result<AnalysisResult, &'static str>,
     modal: Modal,
 }
@@ -72,9 +73,11 @@ fn tr<'a>(fr_lang: bool, fr: &'a str, en: &'a str) -> &'a str {
 
 fn main() -> u32 {
     let initial = String::from("C3H8 + O2 -> CO2 + H2O");
+    let len = initial.len();
     let mut state = State {
         result: analyze_equation(&initial),
         equation: initial,
+        cursor: len,
         modal: Modal::None,
     };
     graphite_ui::run(|ui| render_app(ui, &mut state))
@@ -90,19 +93,37 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         ui.set_focus(0);
     }
 
-    // Raccourcis clavier directs pour les symboles chimiques
+    // Raccourcis clavier directs et déplacement du curseur
     if matches!(state.modal, Modal::None) {
-        if ui.take(Key::Plus) {
-            state.equation.push('+');
+        if ui.take(Key::Left) {
+            if state.cursor > 0 {
+                state.cursor -= 1;
+            }
+        } else if ui.take(Key::Right) {
+            if state.cursor < state.equation.len() {
+                state.cursor += 1;
+            }
+        } else if ui.take(Key::Backspace) {
+            if state.cursor > 0 {
+                state.cursor -= 1;
+                state.equation.remove(state.cursor);
+                state.result = analyze_equation(&state.equation);
+            }
+        } else if ui.take(Key::Plus) {
+            state.equation.insert(state.cursor, '+');
+            state.cursor += 1;
             state.result = analyze_equation(&state.equation);
         } else if ui.take(Key::Minus) {
-            state.equation.push('-');
+            state.equation.insert(state.cursor, '-');
+            state.cursor += 1;
             state.result = analyze_equation(&state.equation);
         } else if ui.take(Key::Power) {
-            state.equation.push('^');
+            state.equation.insert(state.cursor, '^');
+            state.cursor += 1;
             state.result = analyze_equation(&state.equation);
         } else if ui.take(Key::Pi) {
-            state.equation.push('=');
+            state.equation.insert(state.cursor, '=');
+            state.cursor += 1;
             state.result = analyze_equation(&state.equation);
         }
     }
@@ -121,10 +142,28 @@ fn render_app(ui: &mut Ui, state: &mut State) {
     .padding(10, 4)
     .gap(8)
     .show(|ui| {
-        // 1. Champ de saisie natif
-        ui.text_field(s.input_placeholder, &state.equation)
+        // 1. Champ de saisie natif avec curseur visuel '|'
+        let mut display_eq = state.equation.clone();
+        let pos = state.cursor.min(display_eq.len());
+        display_eq.insert(pos, '|');
+
+        ui.text_field(s.input_placeholder, &display_eq)
         .on_change(|next| {
-            state.equation = smart_chem_format(&state.equation, next);
+            let cleaned: String = next.chars().filter(|&c| c != '|').collect();
+            if cleaned.len() > state.equation.len() {
+                let added = &cleaned[state.equation.len()..];
+                let insert_pos = state.cursor.min(state.equation.len());
+                let formatted = smart_chem_format_at(&state.equation, insert_pos, added);
+                state.equation.insert_str(insert_pos, &formatted);
+                state.cursor = insert_pos + formatted.len();
+            } else if cleaned.len() < state.equation.len() {
+                if state.cursor > 0 {
+                    state.cursor -= 1;
+                    state.equation.remove(state.cursor);
+                }
+            } else {
+                state.equation = cleaned;
+            }
             state.result = analyze_equation(&state.equation);
         });
 
@@ -265,11 +304,12 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
                 ui.set_focus(0);
             } else if clear_all {
                 state.equation.clear();
+                state.cursor = 0;
                 state.result = analyze_equation(&state.equation);
                 state.modal = Modal::None;
                 ui.set_focus(0);
             } else if let Some(tok) = picked_token {
-                insert_token(&mut state.equation, tok, false);
+                insert_token_at(&mut state.equation, &mut state.cursor, tok, false);
                 state.result = analyze_equation(&state.equation);
                 state.modal = Modal::None;
                 ui.set_focus(0);
@@ -381,7 +421,7 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
 
             if let Some(glue) = insert_mode {
                 let token = format_species_part(sym, *count, *delta_e);
-                insert_token(&mut state.equation, &token, glue);
+                insert_token_at(&mut state.equation, &mut state.cursor, &token, glue);
                 state.result = analyze_equation(&state.equation);
                 state.modal = Modal::None;
                 ui.set_focus(0);
@@ -395,25 +435,31 @@ fn render_modals(ui: &mut Ui, state: &mut State) {
     }
 }
 
-fn smart_chem_format(old: &str, mut new: String) -> String {
-    if new.len() == old.len() + 1 {
-        if let Some(last) = new.pop() {
-            let prev = new.as_bytes().last().copied().unwrap_or(b' ');
-            let capitalize = last.is_ascii_lowercase()
-            && (prev == b' '
-            || prev == b'+'
-            || prev == b'('
-            || prev == b'>'
-            || prev == b'='
-            || prev.is_ascii_digit());
-            new.push(if capitalize {
-                last.to_ascii_uppercase()
-            } else {
-                last
-            });
-        }
+fn smart_chem_format_at(equation: &str, pos: usize, added: &str) -> String {
+    let mut out = String::with_capacity(added.len());
+    let mut prev = if pos > 0 {
+        equation.as_bytes()[pos - 1]
+    } else {
+        b' '
+    };
+
+    for ch in added.chars() {
+        let capitalize = ch.is_ascii_lowercase()
+        && (prev == b' '
+        || prev == b'+'
+        || prev == b'('
+        || prev == b'>'
+        || prev == b'='
+        || prev.is_ascii_digit());
+        let final_ch = if capitalize {
+            ch.to_ascii_uppercase()
+        } else {
+            ch
+        };
+        out.push(final_ch);
+        prev = final_ch as u8;
     }
-    new
+    out
 }
 
 fn format_species_part(symbol: &str, count: u8, delta_e: i8) -> String {
@@ -421,19 +467,20 @@ fn format_species_part(symbol: &str, count: u8, delta_e: i8) -> String {
     if count > 1 {
         out.push_str(&format!("{}", count));
     }
+    let needs_caret = count > 1 || !symbol.bytes().any(|b| b.is_ascii_lowercase());
     match delta_e {
         0 => {}
         1 => out.push('+'),
         -1 => out.push('-'),
         n if n > 1 => {
-            if count > 1 {
+            if needs_caret {
                 out.push_str(&format!("^{}+", n));
             } else {
                 out.push_str(&format!("{}+", n));
             }
         }
         n => {
-            if count > 1 {
+            if needs_caret {
                 out.push_str(&format!("^{}-", -n));
             } else {
                 out.push_str(&format!("{}-", -n));
@@ -443,21 +490,30 @@ fn format_species_part(symbol: &str, count: u8, delta_e: i8) -> String {
     out
 }
 
-fn insert_token(input: &mut String, token: &str, glue: bool) {
+fn insert_token_at(input: &mut String, cursor: &mut usize, token: &str, glue: bool) {
+    let mut pos = (*cursor).min(input.len());
     if token == "(" || token == ")" || glue {
-        input.push_str(token);
+        input.insert_str(pos, token);
+        *cursor = pos + token.len();
         return;
     }
-    let trimmed = input.trim_end();
-    if !trimmed.is_empty()
-        && !trimmed.ends_with('+')
-        && !trimmed.ends_with('>')
-        && !trimmed.ends_with('=')
-        && !trimmed.ends_with('(')
-        {
-            input.push_str(" + ");
-        } else if !input.is_empty() && !input.ends_with(' ') && !input.ends_with('(') {
-            input.push(' ');
-        }
-        input.push_str(token);
+
+    let before = input[..pos].trim_end();
+    let prefix = if !before.is_empty()
+    && !before.ends_with('+')
+    && !before.ends_with('>')
+    && !before.ends_with('=')
+    && !before.ends_with('(')
+    {
+        " + "
+    } else if pos > 0 && !input[..pos].ends_with(' ') && !input[..pos].ends_with('(') {
+        " "
+    } else {
+        ""
+    };
+
+    input.insert_str(pos, prefix);
+    pos += prefix.len();
+    input.insert_str(pos, token);
+    *cursor = pos + token.len();
 }

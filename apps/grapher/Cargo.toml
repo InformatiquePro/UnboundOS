@@ -1,0 +1,20 @@
+[package]
+name = "librecalc-grapher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+test = false
+bench = false
+
+[dependencies]
+graphite-ui.workspace = true
+librecalc-abi.workspace = true
+librecalc-math = { path = "../../math" }
+
+# Turns languages/*.json into Rust (see tools/i18n.rs).
+[build-dependencies]
+serde_json.workspace = true

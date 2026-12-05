@@ -145,6 +145,116 @@ fn glyph(font: &FontData, character: char) -> &Glyph {
         .unwrap_or(&font.glyphs['?' as usize - 0x20])
 }
 
+/// Draws an icon: a glyph of the icon font, or one of the few the UI draws itself.
+/// Procedural icons are appended after the font icons in `Icon`.
+fn draw_icon(canvas: &mut Canvas<'_>, icon: Icon, rect: Rect, color: u16) {
+    match icon {
+        Icon::Clock => draw_clock(canvas, rect, color),
+        Icon::Ruler => draw_ruler(canvas, rect, color),
+        Icon::Lightbulb => draw_lightbulb(canvas, rect, color),
+        _ => {
+            let font = &ICONS[match rect.width {
+                16 => 0,
+                20 => 1,
+                _ => 2,
+            }];
+            if let Some(glyph) = font.glyphs.get(icon as usize) {
+                canvas.glyph(font, glyph, i32::from(rect.x), i32::from(rect.y), color);
+            }
+        }
+    }
+}
+
+fn icon_line(canvas: &mut Canvas<'_>, (x0, y0): (i32, i32), (x1, y1): (i32, i32), color: u16) {
+    let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+    for step in 0..=steps {
+        canvas.blend(
+            x0 + (x1 - x0) * step / steps,
+            y0 + (y1 - y0) * step / steps,
+            color,
+            255,
+        );
+    }
+}
+
+fn draw_clock(canvas: &mut Canvas<'_>, rect: Rect, color: u16) {
+    let size = i32::from(rect.width.min(rect.height));
+    if size < 6 {
+        return;
+    }
+    let cx = i32::from(rect.x) + i32::from(rect.width) / 2;
+    let cy = i32::from(rect.y) + i32::from(rect.height) / 2;
+    let outer = size * 9 / 20;
+    let inner = outer - (size / 10).max(1);
+    for dy in -outer..=outer {
+        for dx in -outer..=outer {
+            let distance = dx * dx + dy * dy;
+            if distance <= outer * outer && distance >= inner * inner {
+                canvas.blend(cx + dx, cy + dy, color, 255);
+            }
+        }
+    }
+    icon_line(canvas, (cx, cy), (cx, cy - outer * 11 / 20), color);
+    icon_line(canvas, (cx, cy), (cx + outer * 8 / 20, cy), color);
+    canvas.blend(cx, cy, color, 255);
+}
+
+fn draw_ruler(canvas: &mut Canvas<'_>, rect: Rect, color: u16) {
+    let width = i32::from(rect.width);
+    let height = i32::from(rect.height);
+    if width < 8 || height < 8 {
+        return;
+    }
+    let (x, y) = (i32::from(rect.x) + 1, i32::from(rect.y) + height / 3);
+    let (bar, thickness) = (width - 2, (height / 3).max(3));
+    for i in 0..bar {
+        canvas.blend(x + i, y, color, 255);
+        canvas.blend(x + i, y + thickness, color, 255);
+    }
+    for i in 0..=thickness {
+        canvas.blend(x, y + i, color, 255);
+        canvas.blend(x + bar - 1, y + i, color, 255);
+    }
+    for tick in 0..=5 {
+        let tx = x + tick * (bar - 1) / 5;
+        let length = if tick % 2 == 0 { thickness - 1 } else { thickness / 2 + 1 };
+        for i in 1..=length {
+            canvas.blend(tx, y + i.min(thickness - 1), color, 255);
+        }
+    }
+}
+
+fn draw_lightbulb(canvas: &mut Canvas<'_>, rect: Rect, color: u16) {
+    let size = i32::from(rect.width.min(rect.height));
+    if size < 8 {
+        return;
+    }
+    let cx = i32::from(rect.x) + i32::from(rect.width) / 2;
+    let cy = i32::from(rect.y) + i32::from(rect.height) * 2 / 5;
+    let radius = size * 7 / 20;
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            if dx * dx + dy * dy <= radius * radius {
+                canvas.blend(cx + dx, cy + dy, color, 255);
+            }
+        }
+    }
+    let base = (size / 3).max(3);
+    let height = (size / 6).max(2);
+    let y = cy + radius;
+    for dy in 0..height {
+        for dx in -(base / 2)..=(base / 2) {
+            canvas.blend(cx + dx, y + dy, color, 255);
+        }
+    }
+    icon_line(
+        canvas,
+        (cx - base / 2, y + height + 1),
+        (cx + base / 2, y + height + 1),
+        color,
+    );
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Command {
     pub rect: Rect,
@@ -198,10 +308,7 @@ library! {
                         pen += canvas.glyph(font, glyph(font, character), pen, rect.y.into(), color);
                     }
                 }
-                Shape::Icon(icon) => {
-                    let font = &ICONS[match rect.width { 16 => 0, 20 => 1, _ => 2 }];
-                    canvas.glyph(font, &font.glyphs[icon as usize], rect.x.into(), rect.y.into(), color);
-                }
+                Shape::Icon(icon) => draw_icon(&mut canvas, icon, rect, color),
                 Shape::Image(data, radius) => {
                     let w = usize::from(rect.width.max(0) as u16);
                     for y in rect.y.max(top)..(rect.y + rect.height).min(bottom) {

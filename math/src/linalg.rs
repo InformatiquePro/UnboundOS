@@ -13,6 +13,10 @@ pub fn mat_mul(
         return Err(MathErr::DimensionMismatch);
     }
     let (r1u, c1u, c2u) = (r1 as usize, c1 as usize, c2 as usize);
+    // Ne pas lire au-dela des tranches fournies par l'appelant.
+    if a.len() < r1u * c1u || b.len() < c1u * c2u {
+        return Err(MathErr::DimensionMismatch);
+    }
     for i in 0..r1u {
         for j in 0..c2u {
             let mut sum = 0.0;

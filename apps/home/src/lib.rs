@@ -26,7 +26,7 @@ fn main() -> u32 {
     graphite_ui::run(|ui| {
         let lang = Lang::current();
         let surface = ui.theme.surface;
-        ui.status_bar("LibreCalc");
+        ui.status_bar("UnboundOS");
         ui.column().scroll().grow(1).padding(10, 4).show(|ui| {
             if apps.is_empty() {
                 ui.text(lang.pick(&strings::STRINGS).no_apps);

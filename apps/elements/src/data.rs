@@ -48,7 +48,7 @@ pub struct Element {
     pub a: u16,
     pub symbol: [u8; 4],
     pub molar_mass: [u8; 10],
-    pub config: [u8; 24],
+    pub config: [u8; 32],
     pub electronegativity: [u8; 6],
     pub radius: [u8; 10],
     pub state: State,

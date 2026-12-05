@@ -10,7 +10,12 @@ use librecalc_abi::{Key, Lang, setting};
 
 mod strings;
 
-librecalc_abi::app!(strings::APP_NAMES, main, 1, EXAM);
+librecalc_abi::app!(
+    strings::APP_NAMES,
+    main,
+    graphite_ui::app_icon(Icon::Settings, graphite_ui::color::SKY_500),
+    EXAM
+);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -57,14 +62,14 @@ struct Contributor {
 
 const CONTRIBUTORS: &[Contributor] = &[
     Contributor {
-        github: "@andr3i1010",
-        role: "Dev",
-        avatar: include_bytes!("img/andr3i1010.rgb565"),
+        github: "@InformatiquePro",
+        role: "Createur de UnboundOS",
+        avatar: include_bytes!("img/ipro.rgb565"),
     },
     Contributor {
-        github: "@InformatiquePro",
-        role: "Dev",
-        avatar: include_bytes!("img/ipro.rgb565"),
+        github: "@andr3i1010",
+        role: "Créateur de LibreCalc",
+        avatar: include_bytes!("img/andr3i1010.rgb565"),
     },
 ];
 
@@ -282,7 +287,7 @@ fn main() -> u32 {
                                                             .list_row(
                                                                 Icon::CircleDashed,
                                                                 s.about,
-                                                                      "LibreCalc",
+                                                                      "UnboundOS",
                                                             )
                                                             .clicked
                                                             {
@@ -353,16 +358,28 @@ fn main() -> u32 {
                         ui.text(&full_time).font(Font::BodyStrong).color(accent);
                     });
 
+                    // Ajuste l'heure de `delta` minutes en propageant la retenue
+                    // (12:55 + 10 min doit donner 13:05, pas 12:05).
+                    let shift = |delta: i32| {
+                        let total =
+                            (h as i32 * 60 + m as i32 + delta).rem_euclid(24 * 60);
+                        let _ = librecalc_abi::set_time(
+                            (total / 60) as u32,
+                            (total % 60) as u32,
+                            0,
+                        );
+                    };
+
                     // Ligne 1 : Heures (-1h / +1h)
                     ui.row().gap(6).show(|ui| {
                         ui.column().grow(1).show(|ui| {
                             if ui.button("- 1 h").clicked {
-                                let _ = librecalc_abi::set_time((h + 23) % 24, m, 0);
+                                shift(-60);
                             }
                         });
                         ui.column().grow(1).show(|ui| {
                             if ui.button("+ 1 h").clicked {
-                                let _ = librecalc_abi::set_time((h + 1) % 24, m, 0);
+                                shift(60);
                             }
                         });
                     });
@@ -371,12 +388,12 @@ fn main() -> u32 {
                     ui.row().gap(6).show(|ui| {
                         ui.column().grow(1).show(|ui| {
                             if ui.button("- 10 min").clicked {
-                                let _ = librecalc_abi::set_time(h, (m + 50) % 60, 0);
+                                shift(-10);
                             }
                         });
                         ui.column().grow(1).show(|ui| {
                             if ui.button("+ 10 min").clicked {
-                                let _ = librecalc_abi::set_time(h, (m + 10) % 60, 0);
+                                shift(10);
                             }
                         });
                     });
@@ -385,12 +402,12 @@ fn main() -> u32 {
                     ui.row().gap(6).show(|ui| {
                         ui.column().grow(1).show(|ui| {
                             if ui.button("- 1 min").clicked {
-                                let _ = librecalc_abi::set_time(h, (m + 59) % 60, 0);
+                                shift(-1);
                             }
                         });
                         ui.column().grow(1).show(|ui| {
                             if ui.button("+ 1 min").clicked {
-                                let _ = librecalc_abi::set_time(h, (m + 1) % 60, 0);
+                                shift(1);
                             }
                         });
                     });
@@ -433,15 +450,24 @@ fn main() -> u32 {
 
                     if !exam_active
                         && ui
-                            .button(s.enable_exam)
-                            .clicked
-                    {
-                        confirm_exam = true;
-                    }
+                        .button(s.enable_exam)
+                        .clicked
+                        {
+                            confirm_exam = true;
+                        }
 
-                    if ui.button(s.back).clicked {
-                        page = Page::Main;
-                    }
+                        #[cfg(feature = "dev")]
+                        if exam_active
+                            && ui
+                            .button("Quitter le mode examen (Dev)")
+                            .clicked
+                            {
+                                let _ = librecalc_abi::leave_exam();
+                            }
+
+                            if ui.button(s.back).clicked {
+                                page = Page::Main;
+                            }
                 }
 
                 Page::About => {
@@ -459,8 +485,8 @@ fn main() -> u32 {
 
                         let mut os_buf = [0u8; 32];
                         let mut abi_buf = [0u8; 32];
-                        let os_ver = librecalc_abi::os_version(&mut os_buf).unwrap_or("0.1.0");
-                        let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.0.0");
+                        let os_ver = librecalc_abi::os_version(&mut os_buf).unwrap_or("Alpha1-Release");
+                        let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.0_Unbound");
 
                         let bat_raw = librecalc_abi::battery().unwrap_or(0);
                         let bat_pct = bat_raw & 0xFF;
@@ -475,8 +501,9 @@ fn main() -> u32 {
                         let uptime_str = format!("{}m {}s", uptime_s / 60, uptime_s % 60);
 
                         let rows = [
-                            ("LibreCalc OS", os_ver),
-                                                                ("ABI", abi_ver),
+                            ("UnboundOS", os_ver),
+                                                                ("UnboundOS_APPS_ABI", abi_ver),
+                                                                ("APPS_GEN_PACK_VER", "Alpha1"),
                                                                 (s.hardware, "NumWorks N0120"),
                                                                 (s.battery, &bat_str),
                                                                 (s.uptime, &uptime_str),

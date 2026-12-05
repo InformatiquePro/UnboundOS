@@ -16,3 +16,6 @@ stm32h7.workspace = true
 synopsys-usb-otg.workspace = true
 usb-device.workspace = true
 usbd-dfu.workspace = true
+
+[features]
+dev = []

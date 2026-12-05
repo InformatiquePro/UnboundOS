@@ -459,12 +459,14 @@ impl CalculatorApp {
                 return;
             }
             if ui.take(Key::XNT) {
-                let next = match self.input.before() {
+                let previous = self.input.before();
+                let next = match previous {
                     Some('x') => "n",
                     Some('n') => "t",
                     _ => "x",
                 };
-                if next != "x" {
+                // x -> n -> t -> x: on remplace la lettre precedente a chaque fois.
+                if matches!(previous, Some('x' | 'n' | 't')) {
                     self.input.backspace();
                 }
                 self.insert(next);

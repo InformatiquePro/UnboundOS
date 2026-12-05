@@ -98,7 +98,11 @@ fn impl_format_scalar(val: &Scalar, settings: &EvalSettings, exact: bool, out: &
             if settings.complex == ComplexFormat::Polar {
                 let r = libm::hypot(re, im);
                 let mut theta = libm::atan2(im, re);
-                if settings.angle == AngleMode::Deg { theta *= 180.0 / core::f64::consts::PI; }
+                theta = match settings.angle {
+                    AngleMode::Deg => theta * (180.0 / core::f64::consts::PI),
+                    AngleMode::Grad => theta * (200.0 / core::f64::consts::PI),
+                    AngleMode::Rad => theta,
+                };
                 let _ = write!(w, "{:.6}*e^({:.6}i)", r, theta);
             } else {
                 let _ = write!(w, "{:.8}", re);

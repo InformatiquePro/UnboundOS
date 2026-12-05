@@ -4,14 +4,14 @@
 extern crate alloc;
 
 use alloc::format;
-use graphite_ui::{Align, Font, Icon, color::ROSE_500};
+use graphite_ui::{Align, Font, Icon, color::AMBER_600};
 use librecalc_abi::{Key, setting};
 
 
 librecalc_abi::app!(
     "LED RGB",
     main,
-    graphite_ui::app_icon(Icon::CircleDashed, ROSE_500)
+    graphite_ui::app_icon(Icon::Lightbulb, AMBER_600)
 );
 
 #[derive(Clone, Copy, PartialEq, Eq)]

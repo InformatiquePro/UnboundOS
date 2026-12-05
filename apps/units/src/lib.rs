@@ -5,55 +5,148 @@ extern crate alloc;
 
 mod engine;
 
-use alloc::string::String;
+use alloc::{format, string::String};
 use engine::{EvalOutput, evaluate};
 use graphite_ui::{Align, Font, Icon, Ui, color::*};
 use librecalc_abi::{Key, setting};
 
-librecalc_abi::app!("Units", main, graphite_ui::app_icon(Icon::Sigma, EMERALD_600));
+librecalc_abi::app!("Units", main, graphite_ui::app_icon(Icon::Ruler, AMBER_600));
 
-const PRESETS: [(&str, &str); 6] = [
-    ("1m + 1km", "1m + 1km"),
-    ("1.8 mol.L-1 -> mmol.mL-1", "1.8 mol.L-1 -> mmol.mL-1"),
-    ("1.8 mol.L-1 * 500 mL", "1.8 mol.L-1 * 500 mL"),
-    ("100 km/h -> m/s", "100 km/h -> m/s"),
-    ("25 degC -> K", "25 degC -> K"),
-    ("2h + 45min -> s", "2h + 45min -> s"),
+struct FormulaPreset {
+    title_fr: &'static str,
+    title_en: &'static str,
+    formula_hint: &'static str,
+        expr: &'static str,
+        target: Option<&'static str>,
+}
+
+const FORMULAS: &[FormulaPreset] = &[
+    FormulaPreset {
+        title_fr: "Masse volumique : rho = m / V",
+        title_en: "Density: rho = m / V",
+        formula_hint: "g.cm-3",
+            expr: "500 g / 250 mL",
+            target: Some("g.cm-3"),
+    },
+FormulaPreset {
+    title_fr: "Masse depuis rho : m = rho * V",
+    title_en: "Mass from density: m = rho * V",
+    formula_hint: "g",
+        expr: "1.2 g.cm-3 * 500 mL",
+        target: Some("g"),
+},
+FormulaPreset {
+    title_fr: "Quantite de matiere : n = m / M",
+    title_en: "Amount of substance: n = m / M",
+    formula_hint: "mmol",
+        expr: "18 g / 180 g.mol-1",
+        target: Some("mmol"),
+},
+FormulaPreset {
+    title_fr: "Quantite de matiere : n = C * V",
+    title_en: "Amount of substance: n = C * V",
+    formula_hint: "mmol",
+        expr: "0.5 mol.L-1 * 200 mL",
+        target: Some("mmol"),
+},
+FormulaPreset {
+    title_fr: "Concentration molaire : C = n / V",
+    title_en: "Molar concentration: C = n / V",
+    formula_hint: "mol.L-1",
+        expr: "25 mmol / 500 mL",
+        target: Some("mol.L-1"),
+},
+FormulaPreset {
+    title_fr: "Force : F = m * a (en Newton)",
+    title_en: "Force: F = m * a (in Newton)",
+    formula_hint: "N",
+        expr: "75 kg * 9.81 m.s-2",
+        target: Some("N"),
+},
+FormulaPreset {
+    title_fr: "Pression : P = F / S",
+    title_en: "Pressure: P = F / S",
+    formula_hint: "bar",
+        expr: "500 N / 25 cm2",
+        target: Some("bar"),
+},
+FormulaPreset {
+    title_fr: "Energie cinetique : Ec = 0.5*m*v^2",
+    title_en: "Kinetic energy: Ek = 0.5*m*v^2",
+    formula_hint: "kJ",
+        expr: "0.5 * 1200 kg * (90 km/h)^2",
+        target: Some("kJ"),
+},
+FormulaPreset {
+    title_fr: "Vitesse moyenne : v = d / t",
+    title_en: "Average speed: v = d / t",
+    formula_hint: "km/h",
+        expr: "10 km / 45 min",
+        target: Some("km/h"),
+},
 ];
 
-const QUICK_UNITS: [&str; 22] = [
-    "-> ",
-"m",
-"km",
-"cm",
-"mm",
-"L",
-"mL",
-"g",
-"kg",
-"s",
-"min",
-"h",
-"mol",
-"mmol",
-"mol.L-1",
-"mmol.L-1",
-"km/h",
-"m/s",
-"Pa",
-"bar",
-"J",
-"degC",
+const TARGET_UNITS: &[&str] = &[
+    "m", "km", "cm", "mm",
+"L", "cL", "dL", "mL", "cm3", "m3",
+"g", "kg", "mg", "t",
+"N", "kN", "mN",
+"Pa", "hPa", "kPa", "bar",
+"J", "kJ", "Wh", "kWh",
+"m/s", "km/h",
+"mol", "mmol", "mol.L-1", "mmol.L-1",
+"g.cm-3", "kg.m-3", "g.L-1",
+"degC", "K",
 ];
+
+const UNIT_GROUPS: &[(&str, &str, &[&str])] = &[
+    (
+        "Longueur & Surface",
+     "Length & Area",
+     &["mm", "cm", "m", "km", "cm2", "m2", "ha"],
+    ),
+(
+    "Volume",
+ "Volume",
+ &["uL", "mL", "cL", "dL", "L", "cm3", "m3"],
+),
+(
+    "Masse & Force (N)",
+ "Mass & Force (N)",
+ &["mg", "g", "kg", "t", "mN", "N", "kN", "m.s-2"],
+),
+(
+    "Chimie (mol, rho)",
+ "Chemistry (mol, rho)",
+ &["mmol", "mol", "g.mol-1", "mol.L-1", "mmol.L-1", "g.cm-3", "kg.m-3"],
+),
+(
+    "Vitesse & Temps",
+ "Speed & Time",
+ &["s", "min", "h", "m/s", "km/h"],
+),
+(
+    "Energie, Pression & Elec",
+ "Energy, Pressure & Elec",
+ &["J", "kJ", "Wh", "W", "Pa", "hPa", "bar", "V", "A", "Ohm", "degC", "K"],
+),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolboxTab {
+    Formulas,
+    ConvertTo,
+    Units,
+}
 
 enum Modal {
     None,
-    Toolbox,
+    Toolbox { tab: ToolboxTab },
 }
 
 struct State {
     expr: String,
-    cursor: usize,
+    target_unit: Option<String>,
     result: Result<EvalOutput, &'static str>,
     modal: Modal,
 }
@@ -62,14 +155,25 @@ fn tr<'a>(en: bool, fr: &'a str, eng: &'a str) -> &'a str {
     if en { eng } else { fr }
 }
 
+fn full_expression(state: &State) -> String {
+    match &state.target_unit {
+        Some(t) if !state.expr.contains("->") => format!("{} -> {}", state.expr, t),
+        _ => state.expr.clone(),
+    }
+}
+
+fn recompute(state: &mut State, en: bool) {
+    let full = full_expression(state);
+    state.result = evaluate(&full, en);
+}
+
 fn main() -> u32 {
-    let initial = String::from("1m + 1km");
+    let initial = String::from("48m+8km");
     let en = librecalc_abi::setting(setting::LANGUAGE) == Ok(1);
-    let len = initial.len();
     let mut state = State {
         result: evaluate(&initial, en),
         expr: initial,
-        cursor: len,
+        target_unit: None,
         modal: Modal::None,
     };
     graphite_ui::run(|ui| render_app(ui, &mut state))
@@ -83,46 +187,18 @@ fn render_app(ui: &mut Ui, state: &mut State) {
     }
 
     if matches!(state.modal, Modal::None) && ui.take(Key::Toolbox) {
-        state.modal = Modal::Toolbox;
+        state.modal = Modal::Toolbox {
+            tab: ToolboxTab::Formulas,
+        };
         ui.set_focus(0);
-    }
-
-    // Édition avec curseur lorsque la modale est fermée
-    if matches!(state.modal, Modal::None) {
-        if ui.take(Key::Left) {
-            if state.cursor > 0 {
-                state.cursor -= 1;
-            }
-        } else if ui.take(Key::Right) {
-            if state.cursor < state.expr.len() {
-                state.cursor += 1;
-            }
-        } else if ui.take(Key::Backspace) {
-            if state.cursor > 0 {
-                state.cursor -= 1;
-                state.expr.remove(state.cursor);
-                state.result = evaluate(&state.expr, en);
-            }
-        } else if ui.take(Key::Plus) {
-            state.expr.insert(state.cursor, '+');
-            state.cursor += 1;
-            state.result = evaluate(&state.expr, en);
-        } else if ui.take(Key::Minus) {
-            state.expr.insert(state.cursor, '-');
-            state.cursor += 1;
-            state.result = evaluate(&state.expr, en);
-        } else if ui.take(Key::Power) {
-            state.expr.insert(state.cursor, '^');
-            state.cursor += 1;
-            state.result = evaluate(&state.expr, en);
-        }
     }
 
     let accent = ui.theme.accent;
     let secondary = ui.theme.secondary;
     let surface = ui.theme.surface;
+    let mut quick_target: Option<String> = None;
 
-    ui.status_bar(tr(en, "Unites", "Units"));
+    ui.status_bar(tr(en, "Unites & Physique", "Units & Physics"));
 
     ui.column()
     .scroll()
@@ -130,62 +206,80 @@ fn render_app(ui: &mut Ui, state: &mut State) {
     .padding(10, 4)
     .gap(8)
     .show(|ui| {
-        // 1. Champ de saisie avec curseur visuel '|'
-        let mut display_expr = state.expr.clone();
-        let pos = state.cursor.min(display_expr.len());
-        display_expr.insert(pos, '|');
-
-        ui.text_field("Ex: 1m + 1km -> cm", &display_expr)
+        // 1. Champ de saisie natif (gere curseur, fleches et clavier sans desynchronisation)
+        ui.text_field("Ex: 54m + 4km", &state.expr)
         .on_change(|next| {
-            let cleaned: String = next.chars().filter(|&c| c != '|').collect();
-            if cleaned.len() > state.expr.len() {
-                // text_field a ajouté le nouveau caractère à la fin : on le déplace au curseur
-                let added = &cleaned[state.expr.len()..];
-                let insert_pos = state.cursor.min(state.expr.len());
-                state.expr.insert_str(insert_pos, added);
-                state.cursor = insert_pos + added.len();
-            } else if cleaned.len() < state.expr.len() {
-                // Backspace géré par text_field : on supprime avant le curseur
-                if state.cursor > 0 {
-                    state.cursor -= 1;
-                    state.expr.remove(state.cursor);
-                }
-            } else {
-                state.expr = cleaned;
-            }
-            state.result = evaluate(&state.expr, en);
+            state.expr = next;
+            recompute(state, en);
         });
 
-        // 2. Bouton Toolbox
-        ui.list_row(
-            Icon::Pencil,
-            tr(en, "Inserer unite / exemples", "Insert unit / examples"),
-                    "Toolbox",
-        )
-        .on_click(|| {
-            state.modal = Modal::Toolbox;
-            ui.set_focus(0);
+        // 2. Barre d'acces rapide (Formules / Convertir -> / Unites)
+        let conv_label = match &state.target_unit {
+            Some(t) => format!("-> {}", t),
+          None => String::from(tr(en, "-> Convertir", "-> Convert")),
+        };
+        ui.row().gap(6).show(|ui| {
+            ui.button(tr(en, "Formules", "Formulas")).on_click(|| {
+                state.modal = Modal::Toolbox {
+                    tab: ToolboxTab::Formulas,
+                };
+                ui.set_focus(0);
+            });
+            ui.button(&conv_label).on_click(|| {
+                state.modal = Modal::Toolbox {
+                    tab: ToolboxTab::ConvertTo,
+                };
+                ui.set_focus(0);
+            });
+            ui.button(tr(en, "Unites", "Units")).on_click(|| {
+                state.modal = Modal::Toolbox {
+                    tab: ToolboxTab::Units,
+                };
+                ui.set_focus(0);
+            });
         });
 
         // 3. Resultats
         match &state.result {
             Ok(out) => {
+                // A. Conversion explicite demandee
                 if let Some(target) = &out.explicit_target {
+                    let header = full_expression(state);
+                    section_card(ui, &header, VIOLET_500, |ui| {
+                        ui.row().gap(6).align(Align::Center).show(|ui| {
+                            ui.text(&target.formatted_val)
+                            .font(Font::TitleStrong)
+                            .color(accent);
+                            ui.text(&target.unit_label).font(Font::BodyStrong);
+                        });
+                    });
+                }
+
+                // B. Suggestions automatiques basees sur les unites presentes dans l'expression
+                if !out.input_unit_suggestions.is_empty() {
                     section_card(
                         ui,
-                        tr(en, "Conversion demandee", "Requested conversion"),
-                                 VIOLET_500,
+                        tr(en, "Suggere (unites saisies)", "Suggested (input units)"),
+                                 AMBER_600,
                                  |ui| {
-                                     ui.row().gap(6).align(Align::Center).show(|ui| {
-                                         ui.text(&target.formatted_val)
-                                         .font(Font::TitleStrong)
-                                         .color(accent);
-                                         ui.text(&target.unit_label).font(Font::BodyStrong);
-                                     });
+                                     for item in &out.input_unit_suggestions {
+                                         let unit_clone = item.unit_label.clone();
+                                         ui.row().gap(6).align(Align::Center).show(|ui| {
+                                             ui.text(&item.formatted_val)
+                                             .font(Font::TitleStrong)
+                                             .color(accent);
+                                             ui.text(&item.unit_label).font(Font::BodyStrong);
+                                             ui.spacer();
+                                             ui.button("->").on_click(|| {
+                                                 quick_target = Some(unit_clone.clone());
+                                             });
+                                         });
+                                     }
                                  },
                     );
                 }
 
+                // C. Valeur dans le Systeme International (SI)
                 section_card(ui, out.dim_name, EMERALD_600, |ui| {
                     ui.row().gap(6).align(Align::Center).show(|ui| {
                         ui.text(&out.si_value).font(Font::BodyStrong);
@@ -196,18 +290,24 @@ fn render_app(ui: &mut Ui, state: &mut State) {
                     });
                 });
 
+                // D. Autres conversions usuelles de meme dimension
                 if !out.suggestions.is_empty() {
                     section_card(
                         ui,
-                        tr(en, "Conversions usuelles", "Common conversions"),
+                        tr(en, "Autres conversions", "Other conversions"),
                                  accent,
                                  |ui| {
                                      for item in &out.suggestions {
+                                         let unit_clone = item.unit_label.clone();
                                          ui.row().gap(6).align(Align::Center).show(|ui| {
                                              ui.text(&item.formatted_val).font(Font::BodyStrong);
                                              ui.text(&item.unit_label)
                                              .font(Font::SmallStrong)
                                              .color(secondary);
+                                             ui.spacer();
+                                             ui.button("->").on_click(|| {
+                                                 quick_target = Some(unit_clone.clone());
+                                             });
                                          });
                                      }
                                  },
@@ -231,8 +331,13 @@ fn render_app(ui: &mut Ui, state: &mut State) {
         }
     });
 
+    if let Some(unit) = quick_target {
+        state.target_unit = Some(unit);
+        recompute(state, en);
+    }
+
     ui.hints(&[
-        ("Toolbox", tr(en, "Unites / Exemples", "Units / Examples")),
+        ("Toolbox", tr(en, "Formules / Unites", "Formulas / Units")),
              ("Back", tr(en, "Quitter", "Exit")),
     ]);
 
@@ -254,39 +359,94 @@ fn section_card(ui: &mut Ui, title: &str, badge_color: u16, content: impl FnOnce
 }
 
 fn render_modal(ui: &mut Ui, state: &mut State, en: bool) {
-    if !matches!(state.modal, Modal::Toolbox) {
+    let Modal::Toolbox { tab } = state.modal else {
         return;
-    }
+    };
 
     let surface = ui.theme.surface;
     let track = ui.theme.track;
+    let secondary = ui.theme.secondary;
     let mut close = false;
     let mut clear_all = false;
-    let mut picked_unit: Option<&'static str> = None;
-    let mut picked_preset: Option<&'static str> = None;
+    let mut clear_target = false;
+    let mut next_tab: Option<ToolboxTab> = None;
+    let mut picked_insert: Option<&'static str> = None;
+    let mut picked_target: Option<&'static str> = None;
+    let mut picked_preset: Option<&FormulaPreset> = None;
 
     ui.overlay(Align::Center)
-    .width(280)
+    .width(292)
     .background(surface)
     .radius(14)
-    .padding(12, 10)
+    .padding(10, 8)
     .gap(6)
     .show(|ui| {
         ui.theme.surface = track;
-        ui.text(tr(en, "Toolbox Unites", "Units Toolbox"))
-        .font(Font::TitleStrong);
 
-        ui.column().height(155).scroll().gap(4).show(|ui| {
-            ui.list_row(Icon::CircleDashed, tr(en, "Effacer", "Clear"), "")
-            .on_click(|| clear_all = true);
+        ui.row().gap(4).show(|ui| {
+            ui.button(tr(en, "Formules", "Formulas")).on_click(|| {
+                next_tab = Some(ToolboxTab::Formulas);
+            });
+            ui.button("-> Conv").on_click(|| {
+                next_tab = Some(ToolboxTab::ConvertTo);
+            });
+            ui.button(tr(en, "Unites", "Units")).on_click(|| {
+                next_tab = Some(ToolboxTab::Units);
+            });
+            ui.button(tr(en, "Effacer", "Clear")).on_click(|| {
+                clear_all = true;
+            });
+        });
 
-            for &(label, expr) in &PRESETS {
-                ui.list_row(Icon::ChevronRight, label, "Ex")
-                .on_click(|| picked_preset = Some(expr));
+        ui.column().height(155).scroll().gap(4).show(|ui| match tab {
+            ToolboxTab::Formulas => {
+                ui.text(tr(
+                    en,
+                    "Physique & Chimie (cliquez pour charger)",
+                           "Physics & Chemistry (tap to load)",
+                ))
+                .font(Font::SmallStrong)
+                .color(secondary);
+
+                for f in FORMULAS {
+                    let label = if en { f.title_en } else { f.title_fr };
+                    ui.list_row(Icon::ChevronRight, label, f.formula_hint)
+                    .on_click(|| picked_preset = Some(f));
+                }
             }
+            ToolboxTab::ConvertTo => {
+                ui.text(tr(
+                    en,
+                    "Convertir le resultat vers :",
+                    "Convert result to:",
+                ))
+                .font(Font::SmallStrong)
+                .color(secondary);
 
-            for &u in &QUICK_UNITS {
-                ui.button(u).on_click(|| picked_unit = Some(u));
+                if state.target_unit.is_some() {
+                    ui.list_row(
+                        Icon::CircleDashed,
+                        tr(en, "Retirer la conversion cible", "Remove target conversion"),
+                                "",
+                    )
+                    .on_click(|| clear_target = true);
+                }
+
+                for &unit in TARGET_UNITS {
+                    let label = format!("-> {}", unit);
+                    ui.list_row(Icon::ChevronRight, &label, "")
+                    .on_click(|| picked_target = Some(unit));
+                }
+            }
+            ToolboxTab::Units => {
+                for &(group_fr, group_en, units) in UNIT_GROUPS {
+                    ui.text(if en { group_en } else { group_fr })
+                    .font(Font::SmallStrong)
+                    .color(AMBER_600);
+                    for &u in units {
+                        ui.button(u).on_click(|| picked_insert = Some(u));
+                    }
+                }
             }
         });
 
@@ -294,23 +454,34 @@ fn render_modal(ui: &mut Ui, state: &mut State, en: bool) {
     });
     ui.theme.surface = surface;
 
-    if clear_all {
+    if let Some(new_tab) = next_tab {
+        state.modal = Modal::Toolbox { tab: new_tab };
+        ui.set_focus(0);
+    } else if clear_all {
         state.expr.clear();
-        state.cursor = 0;
-        state.result = evaluate(&state.expr, en);
+        state.target_unit = None;
+        recompute(state, en);
+        state.modal = Modal::None;
+        ui.set_focus(0);
+    } else if clear_target {
+        state.target_unit = None;
+        recompute(state, en);
         state.modal = Modal::None;
         ui.set_focus(0);
     } else if let Some(preset) = picked_preset {
-        state.expr = String::from(preset);
-        state.cursor = state.expr.len();
-        state.result = evaluate(&state.expr, en);
+        state.expr = String::from(preset.expr);
+        state.target_unit = preset.target.map(String::from);
+        recompute(state, en);
         state.modal = Modal::None;
         ui.set_focus(0);
-    } else if let Some(u) = picked_unit {
-        let pos = state.cursor.min(state.expr.len());
-        state.expr.insert_str(pos, u);
-        state.cursor = pos + u.len();
-        state.result = evaluate(&state.expr, en);
+    } else if let Some(unit) = picked_target {
+        state.target_unit = Some(String::from(unit));
+        recompute(state, en);
+        state.modal = Modal::None;
+        ui.set_focus(0);
+    } else if let Some(tok) = picked_insert {
+        state.expr.push_str(tok);
+        recompute(state, en);
         state.modal = Modal::None;
         ui.set_focus(0);
     } else if close {

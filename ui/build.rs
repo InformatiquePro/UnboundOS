@@ -108,7 +108,10 @@ fn main() {
     }
     out += "];\n";
 
-    let names: Vec<&str> = ICONS.iter().map(|icon| icon.0).collect();
+    let mut names: Vec<&str> = ICONS.iter().map(|icon| icon.0).collect();
+    // Icons the UI draws itself (no font glyph): they go after the font icons so the
+    // numbers stored in app headers keep their meaning.
+    names.extend(["Clock", "Ruler", "Lightbulb"]);
     writeln!(
         out,
         "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Icon {{ {} }}",
