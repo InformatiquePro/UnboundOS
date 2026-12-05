@@ -4,16 +4,20 @@ UnboundOS is an experimental, independent operating system project for the
 NumWorks N0120 calculator.
 UnboundOS is a fork from LibreCalc
 ## Installation
-You need an exploit like [Wirehax](https://github.com/NumCrack/Wirehax) or [Librehax](https://librehax.andrei1010.dev/) to unlock the stock bootloader and overwrite it with LibreCalc.
 
-If you want to install UnboundOS using SWD, check https://blog.ayabusa.dev/2025/11/07/lets-create-an-os-for-the-numworks-a-different-approach-part-2/
+For installation, you have several options: using the DFU vulnerabilities in the NumWorks recovery mode, or switching the N0120's STM32H7 microcontroller to RDP 0 mode.  
+I do not recommend installation via DFU vulnerabilities, as there is an excessively high risk of "bricking" the calculator.  
+Instead, I suggest setting the calculator to RDP0 mode—for instance, by using a Raspberry Pi 4. With RDP0, even if something goes wrong during the installation process, you can still recover the calculator; whereas with a DFU vulnerability, that is not always guaranteed.  
+
 
 ## Workspace
 - `bootloader/` is the bootloader that lives in the internal flash. Its goal is to boot the kernel from external flash, and to provide a DFU interface for flashing.
 - `kernel/` is the kernel that lives in the external flash. It is responsible for providing safe access to the hardware for the userspace.
 - `hardware/` is the shared hardware library.
 
-## Requirements
+## Requirements for build
+
+All UnboundOS builds are created on Manjaro Linux. They should work on any Linux distribution, but not on Windows or macOS.  
 
 - Rustup
 - GNU Make
@@ -36,6 +40,7 @@ This creates:
 - `build/librecalc-bootloader.dfu`, containing the bootloader and its matching Epsilon call table.
 - `build/librecalc-kernel.{elf,bin}`
 - `build/librecalc.dfu`, containing all three images.
+- `build/librecalc-ext.dfu`, containing all except for the bootloader.
 
 Build only the bootloader with `make bootloader`, or builtin apps + the kernel with `make kernel`.
 
@@ -60,4 +65,10 @@ See [AGENTS.md](AGENTS.md) for headless screenshots, GDB, and known emulator lim
 UnboundOS is licensed under the GNU General Public License version 3 only.
 See [LICENSE](LICENSE).
 
+
 The UnboundOS Project is not affiliated with, or endorsed by NumWorks SAS.
+
+## Exam
+
+UnboundOS is not intended for use during examinations and therefore does not comply with circular 2015-178.  
+We are not responsible for any fraudulent use of UnboundOS.  

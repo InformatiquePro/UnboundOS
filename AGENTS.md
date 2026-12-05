@@ -1,6 +1,6 @@
-# AGENTS.md: debugging LibreCalc in the N0120 emulator
+# AGENTS.md: debugging UnboundOS in the N0120 emulator
 
-LibreCalc runs on the NumWorks N0120. To see what the firmware actually does
+UnboundOS runs on the NumWorks N0120. To see what the firmware actually does
 without a physical calculator, use the
 [N0120 emulator](https://github.com/NumCrack/N0120-Emulator/). It loads
 `build/librecalc.dfu` directly and has headless modes that save the LCD as PNG.
@@ -20,7 +20,7 @@ make emulator        # runs ../N0120-Emulator/linux/build.sh
 This produces `../N0120-Emulator/target/dist/numworks-linux-$(uname -m)`.
 Building it requires:
 
-- a recent stable Rust toolchain (the emulator uses edition 2024). LibreCalc's
+- a recent stable Rust toolchain (the emulator uses edition 2024). UnboundOS's
   `rust-toolchain.toml` does not apply there, because the build runs from the
   emulator's own directory.
 - the usual X11/Wayland development libraries for `eframe`. The headless modes
@@ -30,7 +30,7 @@ To check the build:
 `../N0120-Emulator/target/dist/numworks-linux-x86_64 --probe build/librecalc.dfu 1000`
 should print `paused at instruction limit | PC=0x0800...`.
 
-## 2. Build LibreCalc
+## 2. Build UnboundOS
 
 ```sh
 make all             # produces build/librecalc.dfu plus *.elf files with symbols
@@ -112,17 +112,17 @@ numbering.
 
 ## Known emulator limitations
 
-- **Keyboard wiring:** LibreCalc's bootloader uses the revised keyboard wiring
+- **Keyboard wiring:** UnboundOS's bootloader uses the revised keyboard wiring
   (PC9/PC11). Headless runs must set `N120_EXERCISE_KEYBOARD=revised`, and in
   the GUI select **Keyboard: Revised**.
 - **Unsupported instructions** stop the run with `unsupported instruction at
-  <pc>: <encoding>`. That is an emulator gap, not a LibreCalc bug: implement the
+  <pc>: <encoding>`. That is an emulator gap, not a UnboundOS bug: implement the
   instruction in the emulator (`emulator/src/cpu/decode/wide.rs` and
   `emulator/src/cpu/mod.rs`, with a test in `emulator/tests/emulator.rs`)
-  rather than working around it in LibreCalc.
+  rather than working around it in UnboundOS.
 - Timing is modelled, not cycle-exact: DMA, caches/MPU, and some timer and LCD
   features are limited (see the emulator README). If something only fails in the
-  emulator, check it on hardware before changing LibreCalc.
+  emulator, check it on hardware before changing UnboundOS.
 - `--exercise` holds each key for a fixed number of cycles. If a press needs to
   be longer, set `N120_EXERCISE_PRESS_CYCLES` / `N120_EXERCISE_RELEASE_CYCLES`;
   this applies to every key.
