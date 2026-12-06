@@ -6,3 +6,5 @@ __pycache__/
 *.gpr
 *.rep/
 .vscode
+.agent
+.codex

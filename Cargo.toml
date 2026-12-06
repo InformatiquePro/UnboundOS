@@ -55,3 +55,4 @@ panic = "abort"
 
 [patch.crates-io]
 usb-device = { path = "vendor/usb-device" }
+synopsys-usb-otg = { path = "vendor/synopsys-usb-otg" }

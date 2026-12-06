@@ -74,6 +74,9 @@ fn main() -> ! {
     }
 
     initialize_system(STOCK_CPU_MHZ);
+    if boot::install_staged().unwrap_or(false) {
+        let _ = boot::boot_slot(boot::SLOTS[0]);
+    }
     let mut backlight = Backlight::new(0);
     let mut display = Display::new();
     let mut led = Led::new();

@@ -38,3 +38,14 @@ SECTIONS
   } > HEADER
 }
 INSERT BEFORE .vector_table;
+
+/* Flash programming must continue executing after the external flash is unmapped. */
+SECTIONS
+{
+  .ram_code : AT(LOADADDR(.data) + ADDR(.ram_code) - ADDR(.data))
+  {
+    *(.ram_code .ram_code.*);
+    . = ALIGN(4);
+  } > RAM
+}
+INSERT AFTER .data;

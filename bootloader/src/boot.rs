@@ -19,6 +19,10 @@ const FIRMWARE_START: u32 = 0x400;
 const FIRMWARE_LENGTH: u32 = 0x3f_0000;
 const LIBRECALC_MAGIC: u32 = u32::from_le_bytes(*b"LCAL");
 const EPSILON_MAGIC: u32 = 0xDEC0_0DF0;
+const UPDATE_MARKER: u32 = EXTERNAL_FLASH_START + 0x400000;
+const UPDATE_USERLAND: u32 = UPDATE_MARKER + 0x80000;
+const UPDATE_APP: u32 = EXTERNAL_FLASH_START + 0x7F0000;
+const UPDATE_MAGIC: &[u8; 4] = b"UBUP";
 
 pub fn get_slot(slot: usize) -> Option<(&'static str, [u8; 8])> {
     let base = *SLOTS.get(slot)?;
@@ -69,6 +73,50 @@ pub fn exam_mode(slot: usize) -> bool {
             .last()
             .is_some_and(|[_, value]| value == 1)
     }
+}
+
+/// Installs a kernel-requested external-flash update. The marker is written only after the
+/// complete payload has reached the inactive staging area, so a failed transfer is ignored.
+#[cfg(target_arch = "arm")]
+pub fn install_staged() -> Result<bool, &'static str> {
+    use n0120_hardware::{erase_external_flash, program_external_flash};
+
+    initialize_spi()?;
+    let marker = unsafe { read_volatile(UPDATE_MARKER as *const [u8; 16]) };
+    if &marker[..4] != UPDATE_MAGIC {
+        return Ok(false);
+    }
+    let kind = marker[4];
+    let target = u32::from_le_bytes(marker[8..12].try_into().unwrap());
+    let length = u32::from_le_bytes(marker[12..16].try_into().unwrap());
+    let (source, target_end) = match kind {
+        1 if length == 0x1_0000 && target >= 0x9010_0000 && target < 0x903F_0000 => {
+            (UPDATE_APP, target + length)
+        }
+        2 if target >= 0x9008_0000
+            && target < 0x903F_0000
+            && length.is_multiple_of(0x1_0000)
+            && target
+                .checked_add(length)
+                .is_some_and(|end| end <= 0x903F_0000) =>
+        {
+            (UPDATE_USERLAND + (target - 0x9008_0000), target + length)
+        }
+        _ => return Err("invalid staged update"),
+    };
+    if target_end > 0x903F_0000 || !(target - EXTERNAL_FLASH_START).is_multiple_of(0x1_0000) {
+        return Err("unaligned staged update");
+    }
+
+    for offset in (0..length).step_by(0x1_0000usize) {
+        let destination = target + offset;
+        erase_external_flash::<true>(destination)?;
+        let source_address = source + offset;
+        let data = unsafe { core::slice::from_raw_parts(source_address as *const u8, 0x1_0000) };
+        program_external_flash::<true>(destination, data)?;
+    }
+    erase_external_flash::<true>(UPDATE_MARKER)?;
+    Ok(true)
 }
 
 #[cfg(target_arch = "arm")]
