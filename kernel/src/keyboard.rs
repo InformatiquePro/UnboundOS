@@ -26,6 +26,7 @@ pub fn set_brightness(level: u32) {
 }
 
 pub fn scan(owner: u32, next: &mut Option<usize>) -> u64 {
+    crate::usb::service();
     let mut keys = n0120_hardware::read_keyboard();
     let now = micros();
     let (idle, level) = cortex_m::interrupt::free(|cs| {

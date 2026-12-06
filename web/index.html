@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Gestionnaire USB pour UnboundOS sur NumWorks N0120">
+    <title>UnboundOS · USB manager</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="usb.js"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">UNBOUNDED / N0120</p>
+          <h1>USB manager</h1>
+          <p class="intro">Installez des apps et préparez les prochaines mises à jour d’UnboundOS.</p>
+        </div>
+        <button id="connect" class="button primary">Connecter la calculatrice</button>
+      </header>
+
+      <section id="notice" class="notice" role="status">Connectez une calculatrice pour commencer.</section>
+      <section class="progress-panel" aria-live="polite" aria-label="Progression du transfert">
+        <div class="progress-meta"><span id="progress-label">Aucun transfert</span><strong id="progress-percent">0 %</strong></div>
+        <progress id="progress" max="100" value="0">0 %</progress>
+      </section>
+
+      <section class="grid info-grid" aria-labelledby="device-title">
+        <div class="section-heading"><p class="eyebrow">01 / appareil</p><h2 id="device-title">Informations</h2></div>
+        <dl class="facts">
+          <div><dt>Version</dt><dd id="version">—</dd></div>
+          <div><dt>Système</dt><dd id="os">—</dd></div>
+          <div><dt>ABI</dt><dd id="abi">—</dd></div>
+          <div><dt>Matériel</dt><dd id="hardware">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="grid action-grid" aria-label="Actions USB">
+        <article class="card">
+          <p class="eyebrow">02 / logiciel</p>
+          <h2>Envoyer une app</h2>
+          <p class="muted">Fichier compilé UnboundOS, avec en-tête <code>LCAP</code>. Taille attendue : 64 KiB.</p>
+          <label class="field">Adresse flash
+            <input id="app-address" value="0x90100000" inputmode="text" spellcheck="false">
+          </label>
+          <label class="file-picker">Choisir un fichier<input id="app-file" type="file" accept=".bin,application/octet-stream"></label>
+          <button id="send-app" class="button" disabled>Envoyer l’app</button>
+        </article>
+
+        <article class="card">
+          <p class="eyebrow">03 / scripts</p>
+          <h2>Envoyer un script</h2>
+          <p class="muted">Les fichiers <code>.py</code> sont prêts pour Python. Le firmware actuel répondra « non supporté ».</p>
+          <label class="file-picker">Choisir un script<input id="script-file" type="file" accept=".py,text/x-python,text/plain"></label>
+          <button id="send-script" class="button" disabled>Envoyer le script</button>
+        </article>
+
+      </section>
+
+      <section class="log-panel" aria-labelledby="log-title">
+        <div class="section-heading"><p class="eyebrow">journal</p><h2 id="log-title">Activité</h2></div>
+        <pre id="log" aria-live="polite">En attente d’une connexion…</pre>
+      </section>
+    </main>
+  </body>
+</html>

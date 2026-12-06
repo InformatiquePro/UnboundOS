@@ -1,0 +1,111 @@
+const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa291, get: [1, 2, 3, 4], app: 0x10, script: 0x11 });
+const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu" });
+const $ = (id) => document.getElementById(id);
+let device = null;
+let endpoints = null;
+
+function log(message) { $("log").textContent = `${new Date().toLocaleTimeString()} · ${message}\n${$("log").textContent}`; }
+function setNotice(message, error = false) { $("notice").textContent = message; $("notice").classList.toggle("error", error); }
+function setProgress(percent, label) { $("progress").value = percent; $("progress-percent").textContent = `${percent} %`; $("progress-label").textContent = label; }
+function parseAddress(value) { const address = Number(value); return Number.isSafeInteger(address) ? address : null; }
+function selectedFile(id) { return $(id).files?.[0] ?? null; }
+function updateButtons() { const connected = Boolean(device); $("send-app").disabled = !(connected && selectedFile("app-file")); $("send-script").disabled = !(connected && selectedFile("script-file")); }
+
+async function connect() {
+  if (!navigator.usb) throw new Error("WebUSB n’est pas disponible. Utilisez Chrome ou Chromium en HTTPS.");
+  device = await navigator.usb.requestDevice({ filters: [{ vendorId: USB.vendorId, productId: USB.productId }] });
+  await device.open();
+  if (device.configuration === null) await device.selectConfiguration(1);
+  const selected = device.configuration?.interfaces
+    .map((usbInterface) => ({ interfaceNumber: usbInterface.interfaceNumber, alternate: usbInterface.alternates.find((candidate) => candidate.endpoints.some((endpoint) => endpoint.direction === "in") && candidate.endpoints.some((endpoint) => endpoint.direction === "out")) }))
+    .find((candidate) => candidate.alternate);
+  if (!selected?.alternate) throw new Error("Interface USB UnboundOS introuvable.");
+  const { interfaceNumber, alternate } = selected;
+  const inEndpoint = alternate.endpoints.find((endpoint) => endpoint.direction === "in");
+  const outEndpoint = alternate.endpoints.find((endpoint) => endpoint.direction === "out");
+  if (!inEndpoint || !outEndpoint) throw new Error("Endpoints bulk introuvables.");
+  endpoints = {
+    interfaceNumber,
+    inEndpoint: inEndpoint.endpointNumber,
+    outEndpoint: outEndpoint.endpointNumber,
+    outPacketSize: outEndpoint.packetSize,
+    inPacketSize: inEndpoint.packetSize,
+  };
+  log(`USB · interface ${interfaceNumber} · OUT ${outEndpoint.endpointNumber}/${outEndpoint.packetSize} · IN ${inEndpoint.endpointNumber}/${inEndpoint.packetSize}`);
+  await device.claimInterface(endpoints.interfaceNumber);
+  const values = await Promise.all(USB.get.map((request) => readInfo(request)));
+  ["version", "os", "abi", "hardware"].forEach((id, index) => { $(id).textContent = values[index]; });
+  setNotice("Calculatrice connectée."); log(`Connectée · ${values[1]} ${values[0]}`); updateButtons();
+}
+
+async function readInfo(request) {
+  const result = await device.controlTransferIn({ requestType: "vendor", recipient: "device", request, value: 0, index: 0 }, 64);
+  if (result.status !== "ok") throw new Error(`Lecture GET_${request} impossible.`);
+  return new TextDecoder().decode(result.data);
+}
+
+function makeHeader(command, address, length) { const header = new ArrayBuffer(9); const view = new DataView(header); view.setUint8(0, command); view.setUint32(1, address, true); view.setUint32(5, length, true); return new Uint8Array(header); }
+function validateRange(address, length, start, end) { return address !== null && address >= start && address + length <= end && address % 0x10000 === 0 && length > 0 && length % 0x10000 === 0; }
+async function usbStep(operation, label) {
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} · délai dépassé après 15 s`)), 15000));
+  return Promise.race([operation, timeout]);
+}
+async function sendPayload(command, address, payload, label) {
+  if (!device || !endpoints) throw new Error("Connectez d’abord la calculatrice.");
+  const maxPacketSize = endpoints.outPacketSize;
+  if (!Number.isInteger(maxPacketSize) || maxPacketSize < 1 || maxPacketSize > 64) throw new Error(`Taille USB OUT inattendue : ${maxPacketSize} octets. Reflashez d’abord un kernel Full-Speed.`);
+  let offset = 0; let block = 0; let lastLoggedPercent = -1;
+  setProgress(0, `${label} · connexion USB`);
+  log(`${label} · ${payload.byteLength} octets`);
+  while (offset < payload.byteLength) {
+    const headerSize = offset === 0 ? 9 : 0;
+    const payloadSize = maxPacketSize - headerSize;
+    const chunk = payload.slice(offset, Math.min(offset + payloadSize, payload.byteLength));
+    const packet = offset === 0 ? join(makeHeader(command, address, payload.byteLength), new Uint8Array(chunk)) : new Uint8Array(chunk);
+    const queued = offset + chunk.byteLength;
+    const queuedPercent = Math.min(99, Math.max(1, Math.ceil(queued / payload.byteLength * 100)));
+    setProgress(queuedPercent, `${label} · écriture du bloc ${queued.toLocaleString("fr-FR")} / ${payload.byteLength.toLocaleString("fr-FR")} octets`);
+    setNotice(`${label} · ${queuedPercent} %`);
+    block += 1;
+    log(`${label} · bloc ${block} · transferOut (${packet.byteLength} octets)`);
+    const result = await usbStep(device.transferOut(endpoints.outEndpoint, packet), `${label} · bloc ${block} · transferOut`);
+    if (result.status !== "ok") throw new Error("Le transfert USB a été interrompu.");
+    log(`${label} · bloc ${block} · paquet USB accepté, attente ACK`);
+    const response = await usbStep(device.transferIn(endpoints.inEndpoint, 1), `${label} · bloc ${block} · ACK`);
+    const status = response.data?.getUint8(0);
+    if (status !== 5 && status !== 0) throw new Error(STATUS[status] ?? `Statut USB ${status}.`);
+    log(`${label} · bloc ${block} · réception confirmée (${STATUS[status]})`);
+    if (status === 5) {
+      const completion = await usbStep(device.transferIn(endpoints.inEndpoint, 1), `${label} · bloc ${block} · écriture Flash`);
+      const completionStatus = completion.data?.getUint8(0);
+      if (completionStatus !== 0) throw new Error(STATUS[completionStatus] ?? `Statut USB ${completionStatus}.`);
+      log(`${label} · bloc ${block} · écriture Flash terminée (${STATUS[completionStatus]})`);
+    }
+    offset += chunk.byteLength;
+    const percent = Math.floor(offset / payload.byteLength * 100);
+    setProgress(percent, `${label} · ${offset.toLocaleString("fr-FR")} / ${payload.byteLength.toLocaleString("fr-FR")} octets`);
+    setNotice(`${label} · ${percent} %`);
+    if (percent >= lastLoggedPercent + 5 || percent === 100) { log(`${label} · ${percent} %`); lastLoggedPercent = percent; }
+  }
+  setProgress(100, `${label} · transfert terminé`);
+  setNotice(`${label} terminé. Redémarrez la calculatrice pour utiliser l’écriture.`); log(`${label} · ${STATUS[0]}`);
+}
+function join(first, second) { const result = new Uint8Array(first.byteLength + second.byteLength); result.set(first); result.set(second, first.byteLength); return result; }
+function confirmWrite(label) { return window.confirm(`${label}\n\nL’écriture vise uniquement la Flash externe. Continuer ?`); }
+
+async function sendApp() {
+  const file = selectedFile("app-file"); const address = parseAddress($("app-address").value); if (!file || address === null) throw new Error("Choisissez un fichier et une adresse valides.");
+  const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); if (data.byteLength !== 0x10000 || new TextDecoder().decode(bytes.slice(0, 4)) !== "LCAP" || new DataView(data).getUint32(4, true) !== 2) throw new Error("L’app doit être un secteur de 64 KiB avec un en-tête LCAP schema 2.");
+  if (!validateRange(address, data.byteLength, 0x90100000, 0x903f0000)) throw new Error("L’adresse d’app doit être alignée entre 0x90100000 et 0x903E0000.");
+  if (confirmWrite("Envoyer cette app ?")) await sendPayload(USB.app, address, data, "App");
+}
+
+async function sendScript() {
+  const file = selectedFile("script-file"); if (!file) throw new Error("Choisissez un fichier .py.");
+  const data = await file.arrayBuffer(); if (new Uint8Array(data).byteLength === 0) throw new Error("Le script est vide.");
+  if (confirmWrite("Envoyer ce script ?")) await sendPayload(USB.script, 0, data, "Script");
+}
+
+async function run(action) { try { await action(); } catch (error) { const message = error instanceof Error ? error.message : "Opération impossible."; setNotice(message, true); $("progress-label").textContent = "Transfert interrompu"; log(message); } }
+$("connect").addEventListener("click", () => run(connect)); $("send-app").addEventListener("click", () => run(sendApp)); $("send-script").addEventListener("click", () => run(sendScript));
+["app-file", "script-file"].forEach((id) => $(id).addEventListener("change", updateButtons));

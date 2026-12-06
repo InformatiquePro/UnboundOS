@@ -27,21 +27,18 @@ const GET_ABI: u8 = 0x03;
 const GET_HARDWARE: u8 = 0x04;
 const SEND_APP: u8 = 0x10;
 const SEND_SCRIPT: u8 = 0x11;
-const SEND_UPDATE: u8 = 0x12;
 
 const STATUS_OK: u8 = 0;
 const STATUS_INVALID: u8 = 1;
 const STATUS_DENIED: u8 = 2;
 const STATUS_UNSUPPORTED: u8 = 3;
 const STATUS_IO: u8 = 4;
-const MAX_PACKET: usize = 512;
+const STATUS_RECEIVED: u8 = 5;
+// The H725 is using its internal Full-Speed PHY (HS peripheral, FS bus).
+// Bulk endpoints on a Full-Speed bus are limited to 64 bytes.
+const MAX_PACKET: usize = 64;
 const SECTOR_SIZE: u32 = 0x1_0000;
-const USERLAND_START: u32 = 0x9008_0000;
-const USERLAND_END: u32 = 0x903F_0000;
 const APP_START: u32 = 0x9010_0000;
-const STAGING_START: u32 = 0x9040_0000;
-const STAGING_USERLAND: u32 = STAGING_START + 0x80000;
-const STAGING_APP: u32 = 0x907F_0000;
 
 struct Device {
     usb: UsbDevice<'static, UsbBus<Usb>>,
@@ -50,6 +47,9 @@ struct Device {
 }
 
 static DEVICE: Mutex<RefCell<Option<Device>>> = Mutex::new(RefCell::new(None));
+static WORK: Mutex<RefCell<Option<Packet>>> = Mutex::new(RefCell::new(None));
+static TRANSFER: Mutex<RefCell<Transfer>> = Mutex::new(RefCell::new(Transfer::new()));
+static RESPONSE: Mutex<RefCell<Option<u8>>> = Mutex::new(RefCell::new(None));
 
 pub fn init() {
     let allocator = cortex_m::singleton!(: UsbBusAllocator<UsbBus<Usb>> = initialize_usb(FAST_CPU_MHZ * 500_000)).unwrap();
@@ -91,12 +91,33 @@ fn OTG_HS() {
     cortex_m::interrupt::free(|cs| {
         if let Some(device) = DEVICE.borrow(cs).borrow_mut().as_mut() {
             device.usb.poll(&mut [&mut device.class]);
+            // usb-device only calls UsbClass::poll() when the hardware poll
+            // reports an endpoint event. A software-pended OTG_HS interrupt
+            // can have no such event, even though RESPONSE is ready, so poll
+            // the vendor protocol explicitly as well.
+            device.class.poll();
             device.computer |= matches!(
                 device.usb.state(),
                 UsbDeviceState::Addressed | UsbDeviceState::Configured
             );
         }
     });
+}
+
+#[unsafe(link_section = ".ram_code")]
+pub fn service() {
+    let response_pending = cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).borrow().is_some());
+    if response_pending {
+        return;
+    }
+    let packet = cortex_m::interrupt::free(|cs| WORK.borrow(cs).borrow_mut().take());
+    if let Some(packet) = packet {
+        // The OSPI memory map is temporarily disabled while programming. The
+        // USB ISR itself lives in that map, so it must not preempt this block.
+        // Unlike before, only this one queued packet is handled here; normal
+        // thread context is restored immediately afterwards.
+        cortex_m::interrupt::free(|_| process_packet(&packet));
+    }
 }
 
 struct Protocol<'a, B: UsbBusTrait> {
@@ -106,37 +127,18 @@ struct Protocol<'a, B: UsbBusTrait> {
     packet: [u8; MAX_PACKET],
     response: [u8; 1],
     response_len: usize,
-    command: Option<u8>,
-    target: u32,
-    address: u32,
-    total: u32,
-    remaining: u32,
-    erased: Option<u32>,
-    header_checked: bool,
 }
 
 impl<B: UsbBusTrait> Protocol<'_, B> {
     fn new(alloc: &UsbBusAllocator<B>) -> Protocol<'_, B> {
         Protocol {
             interface: alloc.interface(),
-            in_ep: alloc.bulk(512),
-            out_ep: alloc.bulk(512),
+            in_ep: alloc.bulk(MAX_PACKET as u16),
+            out_ep: alloc.bulk(MAX_PACKET as u16),
             packet: [0; MAX_PACKET],
             response: [0; 1],
             response_len: 0,
-            command: None,
-            target: 0,
-            address: 0,
-            total: 0,
-            remaining: 0,
-            erased: None,
-            header_checked: false,
         }
-    }
-
-    fn status(&mut self, status: u8) {
-        self.response[0] = status;
-        self.response_len = 1;
     }
 
     fn get(request: u8) -> Option<&'static [u8]> {
@@ -146,6 +148,31 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
             GET_ABI => Some(b"1.0-Unbound"),
             GET_HARDWARE => Some(b"Numworks N0120"),
             _ => None,
+        }
+    }
+}
+
+struct Packet {
+    data: [u8; MAX_PACKET],
+    length: usize,
+}
+
+struct Transfer {
+    command: Option<u8>,
+    address: u32,
+    remaining: u32,
+    erased: Option<u32>,
+    header_checked: bool,
+}
+
+impl Transfer {
+    const fn new() -> Self {
+        Self {
+            command: None,
+            address: 0,
+            remaining: 0,
+            erased: None,
+            header_checked: false,
         }
     }
 
@@ -165,11 +192,6 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
                 if address >= APP_START
                     && end <= address + SECTOR_SIZE
                     && address.is_multiple_of(SECTOR_SIZE) => {}
-            SEND_UPDATE
-                if address >= USERLAND_START
-                    && end <= USERLAND_END
-                    && address.is_multiple_of(SECTOR_SIZE)
-                    && length.is_multiple_of(SECTOR_SIZE) => {}
             SEND_SCRIPT => return Err(STATUS_UNSUPPORTED),
             _ => return Err(STATUS_DENIED),
         }
@@ -177,95 +199,92 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
             return Err(STATUS_INVALID);
         }
         self.command = Some(command);
-        self.target = address;
-        self.address = match command {
-            SEND_APP => STAGING_APP,
-            SEND_UPDATE => STAGING_USERLAND + (address - USERLAND_START),
-            _ => unreachable!(),
-        };
-        self.total = length;
+        self.address = address;
         self.remaining = length;
         self.erased = None;
         self.header_checked = false;
         Ok(9)
     }
+}
 
-    fn receive(&mut self, packet: &[u8]) {
-        let (command, data) = match self.command {
-            Some(command) => (command, packet),
-            None => match self.begin(packet) {
-                Ok(offset) => (packet[0], &packet[offset..]),
-                Err(status) => {
-                    self.status(status);
-                    return;
-                }
-            },
-        };
-        if data.is_empty() || data.len() as u32 > self.remaining {
-            self.command = None;
-            self.status(STATUS_INVALID);
-            return;
+fn status(status: u8) {
+    cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).replace(Some(status)));
+    NVIC::pend(Interrupt::OTG_HS);
+}
+
+#[unsafe(link_section = ".ram_code")]
+fn process_packet(packet: &Packet) {
+    let Ok((command, offset)) = cortex_m::interrupt::free(|cs| {
+        let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+        match transfer.command {
+            Some(command) => Ok((command, 0)),
+            None => transfer
+                .begin(&packet.data[..packet.length])
+                .map(|offset| (packet.data[0], offset)),
         }
-        if command == SEND_APP && !self.header_checked {
+    })
+    .map_err(|error| {
+        status(error);
+    }) else {
+        return;
+    };
+    let data = &packet.data[offset..packet.length];
+    let remaining = cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow().remaining);
+    if data.is_empty() || data.len() as u32 > remaining {
+        fail_transfer(STATUS_INVALID);
+        return;
+    }
+    let plan = cortex_m::interrupt::free(|cs| {
+        let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+        if command == SEND_APP && !transfer.header_checked {
             let valid = data.len() >= 40
                 && &data[..4] == b"LCAP"
                 && u32::from_le_bytes(data[4..8].try_into().unwrap()) == 2;
             if !valid {
-                self.command = None;
-                self.status(STATUS_INVALID);
-                return;
+                return Err(STATUS_INVALID);
             }
-            self.header_checked = true;
+            transfer.header_checked = true;
         }
-        let sector = self.address & !(SECTOR_SIZE - 1);
-        if self.erased != Some(sector) {
-            if self.erased.is_none() && flash_update::erase_sector(STAGING_START).is_err() {
-                self.command = None;
-                self.status(STATUS_IO);
-                return;
-            }
-            if flash_update::erase_sector(sector).is_err() {
-                self.command = None;
-                self.status(STATUS_IO);
-                return;
-            }
-            self.erased = Some(sector);
-        }
-        if flash_update::program(self.address, data).is_err() {
-            self.command = None;
-            self.status(STATUS_IO);
-            return;
-        }
-        self.address += data.len() as u32;
-        self.remaining -= data.len() as u32;
-        if self.remaining == 0 {
-            let marker = [
-                b'U',
-                b'B',
-                b'U',
-                b'P',
-                if command == SEND_APP { 1 } else { 2 },
-                0,
-                0,
-                0,
-                self.target as u8,
-                (self.target >> 8) as u8,
-                (self.target >> 16) as u8,
-                (self.target >> 24) as u8,
-                self.total as u8,
-                (self.total >> 8) as u8,
-                (self.total >> 16) as u8,
-                (self.total >> 24) as u8,
-            ];
-            if flash_update::program(STAGING_START, &marker).is_err() {
-                self.command = None;
-                self.status(STATUS_IO);
-                return;
-            }
-            self.command = None;
-            self.status(STATUS_OK);
-        }
+        Ok((
+            transfer.address,
+            transfer.address & !(SECTOR_SIZE - 1),
+            transfer.erased != Some(transfer.address & !(SECTOR_SIZE - 1)),
+        ))
+    });
+    let Ok((address, sector, erase_sector)) = plan else {
+        fail_transfer(STATUS_INVALID);
+        return;
+    };
+    if erase_sector && flash_update::erase_sector(sector).is_err() {
+        fail_transfer(STATUS_IO);
+        return;
     }
+    if erase_sector {
+        cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().erased = Some(sector));
+    }
+    if flash_update::program(address, data).is_err() {
+        fail_transfer(STATUS_IO);
+        return;
+    }
+    let complete = cortex_m::interrupt::free(|cs| {
+        let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+        transfer.address += data.len() as u32;
+        transfer.remaining -= data.len() as u32;
+        if transfer.remaining != 0 {
+            return None;
+        }
+        Some(())
+    });
+    if complete.is_some() {
+        cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
+    }
+    status(STATUS_OK);
+}
+
+#[unsafe(link_section = ".ram_code")]
+fn fail_transfer(error: u8) {
+    cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
+    status(error);
 }
 
 impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
@@ -291,6 +310,12 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
     }
 
     fn poll(&mut self) {
+        if self.response_len == 0 {
+            if let Some(response) = cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).borrow_mut().take()) {
+                self.response[0] = response;
+                self.response_len = 1;
+            }
+        }
         if self.response_len != 0 {
             match self.in_ep.write(&self.response[..self.response_len]) {
                 Ok(_) => self.response_len = 0,
@@ -298,20 +323,30 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
                 Err(_) => self.response_len = 0,
             }
         }
+        let work_pending = cortex_m::interrupt::free(|cs| WORK.borrow(cs).borrow().is_some());
+        if work_pending {
+            return;
+        }
         match self.out_ep.read(&mut self.packet) {
             Ok(length) => {
-                let mut packet = [0; MAX_PACKET];
-                packet[..length].copy_from_slice(&self.packet[..length]);
-                self.receive(&packet[..length]);
+                let mut packet = Packet { data: [0; MAX_PACKET], length };
+                packet.data[..length].copy_from_slice(&self.packet[..length]);
+                cortex_m::interrupt::free(|cs| {
+                    WORK.borrow(cs).replace(Some(packet));
+                    RESPONSE.borrow(cs).replace(Some(STATUS_RECEIVED));
+                });
             }
             Err(UsbError::WouldBlock) => {}
-            Err(_) => self.status(STATUS_INVALID),
+        Err(_) => status(STATUS_INVALID),
         }
     }
 
     fn reset(&mut self) {
-        self.command = None;
-        self.remaining = 0;
+        cortex_m::interrupt::free(|cs| {
+            TRANSFER.borrow(cs).replace(Transfer::new());
+            WORK.borrow(cs).replace(None);
+            RESPONSE.borrow(cs).replace(None);
+        });
         self.response_len = 0;
     }
 

@@ -10,6 +10,7 @@ members = [
     "apps/led",
     "apps/settings",
     "apps/home",
+    "examples/hello-world",
     "bootloader",
     "hardware",
     "kernel",

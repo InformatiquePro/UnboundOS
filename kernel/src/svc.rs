@@ -208,6 +208,7 @@ extern "C" fn app_call(stack_ptr: usize) -> usize {
 }
 
 fn call(frame: &mut ExceptionFrame, owner: u32) -> Option<usize> {
+    crate::usb::service();
     update_exam_led();
 
     let mut next = None;

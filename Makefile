@@ -13,19 +13,18 @@ TRAMPOLINE_BIN := $(BUILD)/librecalc-bootloader-table.bin
 APPS_BIN := $(BUILD)/apps.bin
 LIBRARY_BIN := $(BUILD)/graphite-ui.bin
 MATH_LIBRARY_BIN := $(BUILD)/librecalc-math.bin
+EXAMPLE_HELLO_BIN := $(BUILD)/examples/hello-world.bin
 STATE ?= emulator/state
 APPS := home $(filter-out home,$(notdir $(wildcard apps/*)))
 BOOT ?= home
 DEV_FLAG := $(if $(filter dev,$(MAKECMDGOALS)),--features dev,)
 
-.PHONY: all dev help clean bootloader kernel flash-virtual panel run-panel emulator run visual-test visual-update
+.PHONY: all dev help clean bootloader kernel example-hello flash-virtual panel run-panel emulator run visual-test visual-update
 
 dev:
 	@:
 EMULATOR_DIR ?= ../N0120-Emulator
 EMULATOR ?= $(EMULATOR_DIR)/target/dist/numworks-linux-$(shell uname -m)
-
-.PHONY: all help clean bootloader kernel flash-virtual panel run-panel emulator run visual-test visual-update
 
 all: bootloader kernel
 	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(KERNEL_BIN) $(LIBRARY_BIN) $(MATH_LIBRARY_BIN) $(APPS_BIN) $(BUILD)/librecalc.dfu
@@ -71,6 +70,14 @@ kernel: | $(BUILD)
 	cargo build --release --package librecalc-kernel $(DEV_FLAG)
 	cp target/thumbv7em-none-eabihf/release/librecalc-kernel $(BUILD)/librecalc-kernel.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-kernel.elf $(KERNEL_BIN)
+
+example-hello: | $(BUILD)
+	cargo build --release --package unboundos-example-hello
+	mkdir -p $(dir $(EXAMPLE_HELLO_BIN))
+	$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap target/thumbv7em-none-eabihf/release/libunboundos_example_hello.a -o $(BUILD)/hello-world.lca
+	$(LLD) -T tools/app.ld --defsym=__app_flash=0x90100000 --gc-sections $(BUILD)/hello-world.lca -o $(BUILD)/hello-world.elf
+	$(OBJCOPY) -O binary $(BUILD)/hello-world.elf $(EXAMPLE_HELLO_BIN)
+	truncate -s 65536 $(EXAMPLE_HELLO_BIN)
 
 emulator:
 	$(EMULATOR_DIR)/linux/build.sh

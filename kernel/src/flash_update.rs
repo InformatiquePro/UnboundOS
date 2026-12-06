@@ -4,7 +4,8 @@
 
 use core::ptr::{read_volatile, write_volatile};
 
-use n0120_hardware::{EXTERNAL_FLASH_END, EXTERNAL_FLASH_START};
+use cortex_m::peripheral::{DCB, DWT};
+use n0120_hardware::{EXTERNAL_FLASH_END, EXTERNAL_FLASH_START, FAST_CPU_MHZ};
 use stm32h7::stm32h725::OCTOSPI1;
 
 const PAGE_SIZE: usize = 256;
@@ -29,10 +30,21 @@ pub fn erase_sector(address: u32) -> Result<(), Error> {
     }
 
     let saved = save_controller()?;
-    write_command(0x06, None, &[], 0x0000_0001)?;
-    write_command(0xD8, Some(address - EXTERNAL_FLASH_START), &[], 0x0000_2101)?;
-    wait_flash_ready()?;
-    restore_controller(saved)
+    let result = (|| {
+        clear_block_protection()?;
+        write_enable()?;
+        write_command(0xD8, Some(address - EXTERNAL_FLASH_START), &[], 0x0000_2101)?;
+        check_accepted()?;
+        wait_flash_ready()
+    })();
+    let restored = restore_controller(saved);
+    if let Err(error) = result {
+        let _ = restored;
+        return Err(error);
+    }
+    restored?;
+    invalidate_cache(address, SECTOR_SIZE as usize);
+    Ok(())
 }
 
 #[inline(never)]
@@ -50,15 +62,31 @@ pub fn program(address: u32, data: &[u8]) -> Result<(), Error> {
         let current = address + offset as u32;
         let length = (data.len() - offset).min(PAGE_SIZE - current as usize % PAGE_SIZE);
         let saved = save_controller()?;
-        write_command(0x06, None, &[], 0x0000_0001)?;
-        write_command(
-            0x32,
-            Some(current - EXTERNAL_FLASH_START),
-            &data[offset..offset + length],
-            0x0300_2101,
-        )?;
-        wait_flash_ready()?;
-        restore_controller(saved)?;
+        let result = (|| {
+            clear_block_protection()?;
+            write_enable()?;
+            write_command(
+                0x33,
+                Some(current - EXTERNAL_FLASH_START),
+                &data[offset..offset + length],
+                0x0300_2301,
+            )?;
+            write_command(
+                0x32,
+                Some(current - EXTERNAL_FLASH_START),
+                &data[offset..offset + length],
+                0x0300_2101,
+            )?;
+            check_accepted()?;
+            wait_flash_ready()
+        })();
+        let restored = restore_controller(saved);
+        if let Err(error) = result {
+            let _ = restored;
+            return Err(error);
+        }
+        restored?;
+        invalidate_cache(current, length);
         offset += length;
     }
     Ok(())
@@ -150,6 +178,7 @@ fn wait_transfer() -> Result<(), Error> {
             ospi.fcr().write(|w| unsafe { w.bits(0x1F) });
             return wait_controller_idle();
         }
+        cortex_m::asm::nop();
     }
     Err(Error::Busy)
 }
@@ -162,6 +191,7 @@ fn wait_controller_idle() -> Result<(), Error> {
         if ospi.sr().read().busy().bit_is_clear() {
             return Ok(());
         }
+        cortex_m::asm::nop();
     }
     Err(Error::Busy)
 }
@@ -169,18 +199,61 @@ fn wait_controller_idle() -> Result<(), Error> {
 #[inline(never)]
 #[unsafe(link_section = ".ram_code")]
 fn wait_flash_ready() -> Result<(), Error> {
-    for _ in 0..TIMEOUT {
-        let status = read_status()?;
+    // Bound the complete erase/program wait, not just each individual OSPI
+    // status transaction. This mirrors the bootloader's five-second limit.
+    unsafe {
+        (*DCB::PTR).demcr.modify(|value| value | 1 << 24);
+        DWT::unlock();
+        (*DWT::PTR).ctrl.modify(|value| value | 1);
+    }
+    let start = DWT::cycle_count();
+    let timeout = FAST_CPU_MHZ * 5_000_000;
+    loop {
+        let status = read_status(0x05)?;
         if status & 1 == 0 {
             return Ok(());
         }
+        if DWT::cycle_count().wrapping_sub(start) >= timeout {
+            return Err(Error::Busy);
+        }
     }
-    Err(Error::Busy)
 }
 
 #[inline(never)]
 #[unsafe(link_section = ".ram_code")]
-fn read_status() -> Result<u8, Error> {
+fn write_enable() -> Result<(), Error> {
+    write_command(0x06, None, &[], 0x0000_0001)?;
+    if read_status(0x05)? & 2 == 0 {
+        return Err(Error::Flash);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".ram_code")]
+fn check_accepted() -> Result<(), Error> {
+    if read_status(0x05)? & 3 == 2 {
+        return Err(Error::Flash);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".ram_code")]
+fn clear_block_protection() -> Result<(), Error> {
+    let status1 = read_status(0x05)?;
+    let status2 = read_status(0x35)?;
+    if status1 & 0x7C == 0 && status2 & 0x40 == 0 {
+        return Ok(());
+    }
+    write_enable()?;
+    write_command(0x01, None, &[0, status2 & !0x41], 0x0100_0001)?;
+    wait_flash_ready()
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".ram_code")]
+fn read_status(instruction: u8) -> Result<u8, Error> {
     let ospi = unsafe { &*OCTOSPI1::ptr() };
     ospi.fcr().write(|w| unsafe { w.bits(0x1F) });
     ospi.cr()
@@ -188,7 +261,38 @@ fn read_status() -> Result<u8, Error> {
     ospi.dlr().write(|w| unsafe { w.bits(0) });
     ospi.tcr().write(|w| unsafe { w.bits(0) });
     ospi.ccr().write(|w| unsafe { w.bits(0x0000_0101) });
-    ospi.ir().write(|w| unsafe { w.bits(0x05) });
-    wait_transfer()?;
-    Ok(unsafe { read_volatile(ospi.dr().as_ptr().cast::<u8>()) })
+    ospi.ir().write(|w| unsafe { w.bits(instruction as u32) });
+    // Read DR before clearing TCF/FCR. This is the order used by the
+    // bootloader's working read_byte_command implementation.
+    for _ in 0..TIMEOUT {
+        let status = ospi.sr().read();
+        if status.tef().bit_is_set() {
+            return Err(Error::Flash);
+        }
+        if status.tcf().bit_is_set() {
+            let value = unsafe { read_volatile(ospi.dr().as_ptr().cast::<u8>()) };
+            ospi.fcr().write(|w| unsafe { w.bits(0x1F) });
+            wait_controller_idle()?;
+            return Ok(value);
+        }
+        cortex_m::asm::nop();
+    }
+    Err(Error::Busy)
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".ram_code")]
+fn invalidate_cache(address: u32, length: usize) {
+    cortex_m::asm::dsb();
+    let cache = unsafe { read_volatile(0xE000_ED14 as *const u32) };
+    if cache & (1 << 16) != 0 {
+        for line in (address as usize & !31..address as usize + length).step_by(32) {
+            unsafe { write_volatile(0xE000_EF5C as *mut u32, line as u32) };
+        }
+    }
+    if cache & (1 << 17) != 0 {
+        unsafe { write_volatile(0xE000_EF50 as *mut u32, 0) };
+    }
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
 }
