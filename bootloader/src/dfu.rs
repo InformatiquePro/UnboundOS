@@ -161,7 +161,7 @@ pub fn run(display: &mut Display) -> ! {
     let mut serial = [0; 16];
     let mut device = UsbDeviceBuilder::new(&allocator, UsbVidPid(0x0483, 0xA291))
         .strings(&[StringDescriptors::default()
-            .manufacturer("NumCrack")
+            .manufacturer("UnboundOS")
             .product(USB_PRODUCT)
             .serial_number(serial_number(&mut serial))])
         .unwrap()
@@ -196,7 +196,7 @@ pub fn recovery() -> ! {
     let mut serial = [0; 16];
     let mut device = UsbDeviceBuilder::new(&allocator, UsbVidPid(0x0483, 0xA291))
         .strings(&[StringDescriptors::default()
-            .manufacturer("NumCrack")
+            .manufacturer("UnboundOS")
             .product(USB_PRODUCT)
             .serial_number(serial_number(&mut serial))])
         .unwrap()
