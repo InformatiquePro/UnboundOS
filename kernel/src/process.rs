@@ -4,7 +4,7 @@ use cortex_m::{
     interrupt::Mutex,
     peripheral::{FPU, SCB},
 };
-use librecalc_abi::{APP_FLASH, AppHeader, Error, SCREEN_COPY, app::APP_MAGIC};
+use librecalc_abi::{APP_FLASH, AppHeader, Error, SCREEN_COPY, USER_APP_FLASH, app::APP_MAGIC};
 
 use crate::memory::{self, PAGE_SIZE};
 
@@ -63,18 +63,25 @@ pub fn app_at(address: u32) -> Option<&'static AppHeader> {
         && address.is_multiple_of(4096)
         && APP_FLASH.end - address >= core::mem::size_of::<AppHeader>() as u32;
     let app = fits.then(|| unsafe { &*(address as *const AppHeader) })?;
+    let header_size = core::mem::size_of::<AppHeader>() as u32;
     let valid = app.magic == APP_MAGIC
         && app.magic_end == APP_MAGIC
         && app.schema == 2
-        && app.size >= core::mem::size_of::<AppHeader>() as u32
+        && app.size >= header_size
+        && app.entry >= header_size
         && app.entry < app.size
-        && app.name < app.size;
+        && app.name >= header_size
+        && app.name.checked_add(1).is_some_and(|end| end <= app.size)
+        && app.icon >= header_size
+        && app.icon.checked_add(4).is_some_and(|end| end <= app.size)
+        && app.icon_size == 0
+        && app.ram_size as usize <= PAGE_SIZE;
     (valid && app.size <= APP_FLASH.end - address).then_some(app)
 }
 
 pub fn apps(headers: &mut [u32]) -> u32 {
     let (mut count, mut next) = (0, app_at(APP_FLASH.start));
-    while let Some(app) = next {
+    while let Some(app) = next.filter(|app| app.address() < USER_APP_FLASH) {
         if allowed(app) {
             if let Some(header) = headers.get_mut(count) {
                 *header = app.address();
@@ -82,6 +89,18 @@ pub fn apps(headers: &mut [u32]) -> u32 {
             count += 1;
         }
         next = app_at((app.address() + app.size).next_multiple_of(4096));
+    }
+
+    // User-installed apps live in a separate recovery slot. Do not depend on
+    // the built-in app chain reaching it: a damaged built-in app must only
+    // disappear from the list, never prevent home from starting.
+    if let Some(app) = app_at(USER_APP_FLASH)
+        && allowed(app)
+    {
+        if let Some(header) = headers.get_mut(count) {
+            *header = app.address();
+        }
+        count += 1;
     }
     count as u32
 }

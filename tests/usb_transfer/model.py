@@ -1,0 +1,196 @@
+"""Small host/device/OSPI model for the UnboundOS USB app protocol.
+
+This is deliberately independent from the embedded crates. It models the
+bytes exchanged by the browser and the observable Flash phases so a protocol
+failure can be separated from an OSPI failure without touching hardware.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import struct
+
+
+APP = 0x10
+SCRIPT = 0x11
+ACK_RECEIVED = 5
+OK = 0
+UNSUPPORTED = 3
+INVALID = 1
+DENIED = 2
+HOME_START = 0x9010_0000
+APP_START = 0x9020_0000
+SECTOR_SIZE = 0x1_0000
+PAGE_SIZE = 256
+MAX_PACKET = 64
+
+
+class TransferTimeout(RuntimeError):
+    """The device acknowledged an OUT packet but never completed it."""
+
+
+@dataclass(frozen=True)
+class Packet:
+    data: bytes
+    payload_offset: int
+
+
+def make_header(command: int, address: int, length: int) -> bytes:
+    return struct.pack("<BII", command, address, length)
+
+
+def host_packets(
+    command: int,
+    address: int,
+    payload: bytes,
+    max_packet: int = MAX_PACKET,
+) -> list[Packet]:
+    """Reproduce the slicing in web/usb.js exactly."""
+
+    packets: list[Packet] = []
+    offset = 0
+    while offset < len(payload):
+        header_size = 9 if offset == 0 else 0
+        payload_size = max_packet - header_size
+        chunk = payload[offset : offset + payload_size]
+        packet = (
+            make_header(command, address, len(payload)) + chunk
+            if offset == 0
+            else chunk
+        )
+        packets.append(Packet(packet, offset))
+        offset += len(chunk)
+    return packets
+
+
+@dataclass(frozen=True)
+class FlashPhase:
+    name: str
+    address: int | None = None
+    length: int = 0
+    instruction: int | None = None
+
+
+class NorFlash:
+    """AT25SF641B-like model with a trace of every relevant operation."""
+
+    def __init__(self, size: int = 0x8_0000):
+        self.bytes = bytearray(b"\xff" * size)
+        self.trace: list[FlashPhase] = []
+
+    def erase_sector(self, address: int) -> None:
+        self.trace.append(FlashPhase("erase", address, SECTOR_SIZE, 0xD8))
+        offset = address - APP_START
+        if offset < 0 or offset + SECTOR_SIZE > len(self.bytes):
+            raise ValueError(f"erase outside model: {address:#x}")
+        self.bytes[offset : offset + SECTOR_SIZE] = b"\xff" * SECTOR_SIZE
+
+    def program(self, address: int, data: bytes) -> None:
+        offset = 0
+        while offset < len(data):
+            current = address + offset
+            length = min(len(data) - offset, PAGE_SIZE - current % PAGE_SIZE)
+            page = data[offset : offset + length]
+            self.trace.append(FlashPhase("clear-protection", current, length))
+            self.trace.append(FlashPhase("write-enable", current, length, 0x06))
+            # This is the sequence used by the working bootloader path and by
+            # the current kernel implementation.
+            self.trace.append(FlashPhase("program", current, length, 0x33))
+            self.trace.append(FlashPhase("program", current, length, 0x32))
+            self.trace.append(FlashPhase("check-accepted", current, length, 0x05))
+            self.trace.append(FlashPhase("wait-ready", current, length, 0x05))
+            target = current - APP_START
+            for index, value in enumerate(page):
+                self.bytes[target + index] &= value
+            offset += length
+
+
+class KernelTransfer:
+    """Model of Transfer::begin/process_packet for SEND_APP."""
+
+    def __init__(self, flash: NorFlash, drop_completion: bool = False):
+        self.flash = flash
+        self.command: int | None = None
+        self.address = 0
+        self.remaining = 0
+        self.erased: int | None = None
+        self.header_checked = False
+        self.page = bytearray(PAGE_SIZE)
+        self.page_len = 0
+        self.drop_completion = drop_completion
+
+    def receive(self, packet: bytes) -> list[int]:
+        if self.command is None:
+            if len(packet) < 9:
+                return [INVALID]
+            command, address, length = struct.unpack_from("<BII", packet)
+            end = address + length
+            if command == SCRIPT:
+                return [UNSUPPORTED]
+            if command != APP:
+                return [DENIED]
+            if (
+                address < APP_START
+                or address % SECTOR_SIZE
+                or length != SECTOR_SIZE
+                or end > address + SECTOR_SIZE
+            ):
+                return [INVALID]
+            self.command = command
+            self.address = address
+            self.remaining = length
+            self.header_checked = False
+            self.page_len = 0
+            data = packet[9:]
+        else:
+            data = packet
+
+        if not data or len(data) > self.remaining:
+            return [INVALID]
+        if self.command == APP and not self.header_checked:
+            if len(data) < 40 or data[:4] != b"LCAP":
+                return [INVALID]
+            if int.from_bytes(data[4:8], "little") != 2:
+                return [INVALID]
+            self.header_checked = True
+
+        offset = 0
+        while offset < len(data):
+            copied = min(len(data) - offset, PAGE_SIZE - self.page_len)
+            end = self.page_len + copied
+            self.page[self.page_len:end] = data[offset : offset + copied]
+            self.page_len = end
+            self.address += copied
+            self.remaining -= copied
+            offset += copied
+
+            if self.page_len == PAGE_SIZE or self.remaining == 0:
+                page_address = self.address - self.page_len
+                sector = page_address - (page_address % SECTOR_SIZE)
+                if self.erased != sector:
+                    self.flash.erase_sector(sector)
+                    self.erased = sector
+                self.flash.program(page_address, self.page[: self.page_len])
+                self.page_len = 0
+        if self.drop_completion:
+            return [ACK_RECEIVED]
+        return [ACK_RECEIVED, OK]
+
+
+def send_from_host(device: KernelTransfer, payload: bytes) -> list[int]:
+    """Run the browser's OUT -> ACK -> completion state machine."""
+
+    statuses: list[int] = []
+    for packet in host_packets(APP, APP_START, payload):
+        response = device.receive(packet.data)
+        if not response:
+            raise TransferTimeout("no response after transferOut")
+        statuses.append(response[0])
+        if response[0] != ACK_RECEIVED:
+            return statuses
+        if len(response) < 2:
+            raise TransferTimeout("ACK received, completion status missing")
+        statuses.append(response[1])
+        if response[1] != OK:
+            return statuses
+    return statuses

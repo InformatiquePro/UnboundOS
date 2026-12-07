@@ -1,5 +1,5 @@
 const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa291, get: [1, 2, 3, 4], app: 0x10, script: 0x11 });
-const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu" });
+const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée" });
 const $ = (id) => document.getElementById(id);
 let device = null;
 let endpoints = null;
@@ -79,7 +79,7 @@ async function sendPayload(command, address, payload, label) {
       const completion = await usbStep(device.transferIn(endpoints.inEndpoint, 1), `${label} · bloc ${block} · écriture Flash`);
       const completionStatus = completion.data?.getUint8(0);
       if (completionStatus !== 0) throw new Error(STATUS[completionStatus] ?? `Statut USB ${completionStatus}.`);
-      log(`${label} · bloc ${block} · écriture Flash terminée (${STATUS[completionStatus]})`);
+      log(`${label} · bloc ${block} · traitement confirmé (${STATUS[completionStatus]})`);
     }
     offset += chunk.byteLength;
     const percent = Math.floor(offset / payload.byteLength * 100);
@@ -96,7 +96,7 @@ function confirmWrite(label) { return window.confirm(`${label}\n\nL’écriture 
 async function sendApp() {
   const file = selectedFile("app-file"); const address = parseAddress($("app-address").value); if (!file || address === null) throw new Error("Choisissez un fichier et une adresse valides.");
   const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); if (data.byteLength !== 0x10000 || new TextDecoder().decode(bytes.slice(0, 4)) !== "LCAP" || new DataView(data).getUint32(4, true) !== 2) throw new Error("L’app doit être un secteur de 64 KiB avec un en-tête LCAP schema 2.");
-  if (!validateRange(address, data.byteLength, 0x90100000, 0x903f0000)) throw new Error("L’adresse d’app doit être alignée entre 0x90100000 et 0x903E0000.");
+  if (!validateRange(address, data.byteLength, 0x90200000, 0x90210000)) throw new Error("L’app doit être envoyée à l’emplacement utilisateur réservé 0x90200000; l’adresse de home est protégée.");
   if (confirmWrite("Envoyer cette app ?")) await sendPayload(USB.app, address, data, "App");
 }
 

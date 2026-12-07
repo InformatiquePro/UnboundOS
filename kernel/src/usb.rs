@@ -32,13 +32,23 @@ const STATUS_OK: u8 = 0;
 const STATUS_INVALID: u8 = 1;
 const STATUS_DENIED: u8 = 2;
 const STATUS_UNSUPPORTED: u8 = 3;
-const STATUS_IO: u8 = 4;
 const STATUS_RECEIVED: u8 = 5;
+const STATUS_ERASE_ADDRESS: u8 = 6;
+const STATUS_ERASE_CONTROLLER: u8 = 7;
+const STATUS_ERASE_TRANSFER: u8 = 8;
+const STATUS_ERASE_FLASH_BUSY: u8 = 9;
+const STATUS_ERASE_COMMAND: u8 = 10;
+const STATUS_PROGRAM_ADDRESS: u8 = 11;
+const STATUS_PROGRAM_CONTROLLER: u8 = 12;
+const STATUS_PROGRAM_TRANSFER: u8 = 13;
+const STATUS_PROGRAM_FLASH_BUSY: u8 = 14;
+const STATUS_PROGRAM_COMMAND: u8 = 15;
 // The H725 is using its internal Full-Speed PHY (HS peripheral, FS bus).
 // Bulk endpoints on a Full-Speed bus are limited to 64 bytes.
 const MAX_PACKET: usize = 64;
+const PAGE_SIZE: usize = 256;
 const SECTOR_SIZE: u32 = 0x1_0000;
-const APP_START: u32 = 0x9010_0000;
+const APP_START: u32 = librecalc_abi::USER_APP_FLASH;
 
 struct Device {
     usb: UsbDevice<'static, UsbBus<Usb>>,
@@ -117,6 +127,15 @@ pub fn service() {
         // Unlike before, only this one queued packet is handled here; normal
         // thread context is restored immediately afterwards.
         cortex_m::interrupt::free(|_| process_packet(&packet));
+        // process_packet may have just restored the OSPI memory map and queued
+        // the final status. Flush it from normal context as well as from the
+        // interrupt path: a software-pended USB interrupt is not guaranteed to
+        // produce a usb-device bus event that would call Protocol::poll().
+        cortex_m::interrupt::free(|cs| {
+            if let Some(device) = DEVICE.borrow(cs).borrow_mut().as_mut() {
+                device.class.poll();
+            }
+        });
     }
 }
 
@@ -163,6 +182,8 @@ struct Transfer {
     remaining: u32,
     erased: Option<u32>,
     header_checked: bool,
+    page: [u8; PAGE_SIZE],
+    page_len: usize,
 }
 
 impl Transfer {
@@ -173,6 +194,8 @@ impl Transfer {
             remaining: 0,
             erased: None,
             header_checked: false,
+            page: [0; PAGE_SIZE],
+            page_len: 0,
         }
     }
 
@@ -189,7 +212,7 @@ impl Transfer {
         }
         match command {
             SEND_APP
-                if address >= APP_START
+                if address == APP_START
                     && end <= address + SECTOR_SIZE
                     && address.is_multiple_of(SECTOR_SIZE) => {}
             SEND_SCRIPT => return Err(STATUS_UNSUPPORTED),
@@ -203,6 +226,7 @@ impl Transfer {
         self.remaining = length;
         self.erased = None;
         self.header_checked = false;
+        self.page_len = 0;
         Ok(9)
     }
 }
@@ -214,13 +238,11 @@ fn status(status: u8) {
 
 #[unsafe(link_section = ".ram_code")]
 fn process_packet(packet: &Packet) {
-    let Ok((command, offset)) = cortex_m::interrupt::free(|cs| {
+    let Ok(offset) = cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
         match transfer.command {
-            Some(command) => Ok((command, 0)),
-            None => transfer
-                .begin(&packet.data[..packet.length])
-                .map(|offset| (packet.data[0], offset)),
+            Some(_) => Ok(0),
+            None => transfer.begin(&packet.data[..packet.length]),
         }
     })
     .map_err(|error| {
@@ -234,9 +256,9 @@ fn process_packet(packet: &Packet) {
         fail_transfer(STATUS_INVALID);
         return;
     }
-    let plan = cortex_m::interrupt::free(|cs| {
+    let header_valid = cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
-        if command == SEND_APP && !transfer.header_checked {
+        if !transfer.header_checked {
             let valid = data.len() >= 40
                 && &data[..4] == b"LCAP"
                 && u32::from_le_bytes(data[4..8].try_into().unwrap()) == 2;
@@ -245,40 +267,100 @@ fn process_packet(packet: &Packet) {
             }
             transfer.header_checked = true;
         }
-        Ok((
-            transfer.address,
-            transfer.address & !(SECTOR_SIZE - 1),
-            transfer.erased != Some(transfer.address & !(SECTOR_SIZE - 1)),
-        ))
+        Ok(())
     });
-    let Ok((address, sector, erase_sector)) = plan else {
+    if header_valid.is_err() {
         fail_transfer(STATUS_INVALID);
         return;
-    };
-    if erase_sector && flash_update::erase_sector(sector).is_err() {
-        fail_transfer(STATUS_IO);
-        return;
     }
-    if erase_sector {
+    let mut offset = 0;
+    while offset < data.len() {
+        let copied = cortex_m::interrupt::free(|cs| {
+            let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+            let page_start = transfer.page_len;
+            let available = PAGE_SIZE - page_start;
+            let copied = (data.len() - offset).min(available);
+            let end = page_start + copied;
+            transfer.page[page_start..end].copy_from_slice(&data[offset..offset + copied]);
+            transfer.page_len = end;
+            transfer.address += copied as u32;
+            transfer.remaining -= copied as u32;
+            copied
+        });
+        if copied == 0 {
+            fail_transfer(STATUS_INVALID);
+            return;
+        }
+        offset += copied;
+
+        let flush = cortex_m::interrupt::free(|cs| {
+            let transfer = TRANSFER.borrow(cs).borrow();
+            transfer.page_len == PAGE_SIZE || transfer.remaining == 0
+        });
+        if flush {
+            if let Err(error) = flush_page() {
+                fail_transfer(error);
+                return;
+            }
+        }
+    }
+    cortex_m::interrupt::free(|cs| {
+        let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+        if transfer.remaining == 0 {
+            transfer.command = None;
+        }
+    });
+    status(STATUS_OK);
+}
+
+#[unsafe(link_section = ".ram_code")]
+fn flush_page() -> Result<(), u8> {
+    let (page_address, page_len, sector, erase) = cortex_m::interrupt::free(|cs| {
+        let transfer = TRANSFER.borrow(cs).borrow();
+        let page_address = transfer
+            .address
+            .checked_sub(transfer.page_len as u32);
+        let sector = page_address.map(|address| address & !(SECTOR_SIZE - 1));
+        (
+            page_address,
+            transfer.page_len,
+            sector,
+            sector.is_some_and(|sector| transfer.erased != Some(sector)),
+        )
+    });
+    let (Some(page_address), Some(sector)) = (page_address, sector) else {
+        return Err(STATUS_INVALID);
+    };
+    if page_len == 0 {
+        return Ok(());
+    }
+    if erase {
+        flash_update::erase_sector(sector).map_err(|error| flash_status(error, true))?;
         cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().erased = Some(sector));
     }
-    if flash_update::program(address, data).is_err() {
-        fail_transfer(STATUS_IO);
-        return;
+    cortex_m::interrupt::free(|cs| {
+        let transfer = TRANSFER.borrow(cs).borrow();
+        flash_update::program(page_address, &transfer.page[..page_len])
+    })
+    .map_err(|error| flash_status(error, false))?;
+    cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().page_len = 0);
+    Ok(())
+}
+
+#[unsafe(link_section = ".ram_code")]
+fn flash_status(error: flash_update::Error, erase: bool) -> u8 {
+    match (erase, error) {
+        (true, flash_update::Error::Address) => STATUS_ERASE_ADDRESS,
+        (true, flash_update::Error::ControllerBusy) => STATUS_ERASE_CONTROLLER,
+        (true, flash_update::Error::Transfer) => STATUS_ERASE_TRANSFER,
+        (true, flash_update::Error::FlashBusy) => STATUS_ERASE_FLASH_BUSY,
+        (true, flash_update::Error::Flash) => STATUS_ERASE_COMMAND,
+        (false, flash_update::Error::Address) => STATUS_PROGRAM_ADDRESS,
+        (false, flash_update::Error::ControllerBusy) => STATUS_PROGRAM_CONTROLLER,
+        (false, flash_update::Error::Transfer) => STATUS_PROGRAM_TRANSFER,
+        (false, flash_update::Error::FlashBusy) => STATUS_PROGRAM_FLASH_BUSY,
+        (false, flash_update::Error::Flash) => STATUS_PROGRAM_COMMAND,
     }
-    let complete = cortex_m::interrupt::free(|cs| {
-        let mut transfer = TRANSFER.borrow(cs).borrow_mut();
-        transfer.address += data.len() as u32;
-        transfer.remaining -= data.len() as u32;
-        if transfer.remaining != 0 {
-            return None;
-        }
-        Some(())
-    });
-    if complete.is_some() {
-        cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
-    }
-    status(STATUS_OK);
 }
 
 #[unsafe(link_section = ".ram_code")]

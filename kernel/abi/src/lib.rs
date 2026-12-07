@@ -15,6 +15,12 @@ pub const SCREEN_COPY: usize = 0x2400_1000;
 pub const LIBRARY: u32 = 0x9008_0000;
 pub const MATH_LIBRARY: u32 = 0x900C_0000;
 pub const APP_FLASH: core::ops::Range<u32> = 0x9010_0000..SETTINGS;
+/// Reserved slot for apps installed over the user USB protocol.
+///
+/// The built-in apps, including `home`, occupy the range before this address.
+/// Keeping the USB install slot separate means a bad app transfer cannot
+/// replace the program that is needed to recover and launch the calculator.
+pub const USER_APP_FLASH: u32 = 0x9020_0000;
 pub const SETTINGS: u32 = 0x903F_0000;
 
 pub mod setting {

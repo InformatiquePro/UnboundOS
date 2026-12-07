@@ -11,11 +11,17 @@ use stm32h7::stm32h725::OCTOSPI1;
 const PAGE_SIZE: usize = 256;
 const SECTOR_SIZE: u32 = 0x1_0000;
 const TIMEOUT: usize = 1_000_000;
+// Fallback for a silicon/clock state where DWT does not advance. It is a
+// stalled-counter guard, not a limit on normal Flash busy time: sector erase
+// may legitimately need much longer than a page program.
+const DWT_STALL_LIMIT: usize = 1024;
 
 #[derive(Clone, Copy)]
 pub enum Error {
     Address,
-    Busy,
+    ControllerBusy,
+    Transfer,
+    FlashBusy,
     Flash,
 }
 
@@ -29,15 +35,20 @@ pub fn erase_sector(address: u32) -> Result<(), Error> {
         return Err(Error::Address);
     }
 
-    let saved = save_controller()?;
-    let result = (|| {
-        clear_block_protection()?;
-        write_enable()?;
-        write_command(0xD8, Some(address - EXTERNAL_FLASH_START), &[], 0x0000_2101)?;
-        check_accepted()?;
-        wait_flash_ready()
-    })();
-    let restored = restore_controller(saved);
+    let mut saved = Controller {
+        cr: 0,
+        dlr: 0,
+        tcr: 0,
+        ccr: 0,
+        abr: 0,
+        ir: 0,
+    };
+    save_controller(&mut saved)?;
+    // Keep this as a direct RAM call. Once save_controller() has sent the
+    // flash reset command, even compiler-generated memcpy helpers in XIP
+    // Flash are unsafe to call.
+    let result = erase_sector_inner(address - EXTERNAL_FLASH_START);
+    let restored = restore_controller(&saved);
     if let Err(error) = result {
         let _ = restored;
         return Err(error);
@@ -45,6 +56,16 @@ pub fn erase_sector(address: u32) -> Result<(), Error> {
     restored?;
     invalidate_cache(address, SECTOR_SIZE as usize);
     Ok(())
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".ram_code")]
+fn erase_sector_inner(offset: u32) -> Result<(), Error> {
+    clear_block_protection()?;
+    write_enable()?;
+    write_command(0xD8, Some(offset), &[], 0x0000_2101)?;
+    check_accepted()?;
+    wait_flash_ready()
 }
 
 #[inline(never)]
@@ -61,26 +82,33 @@ pub fn program(address: u32, data: &[u8]) -> Result<(), Error> {
     while offset < data.len() {
         let current = address + offset as u32;
         let length = (data.len() - offset).min(PAGE_SIZE - current as usize % PAGE_SIZE);
-        let saved = save_controller()?;
-        let result = (|| {
-            clear_block_protection()?;
-            write_enable()?;
-            write_command(
-                0x33,
-                Some(current - EXTERNAL_FLASH_START),
-                &data[offset..offset + length],
-                0x0300_2301,
-            )?;
-            write_command(
-                0x32,
-                Some(current - EXTERNAL_FLASH_START),
-                &data[offset..offset + length],
-                0x0300_2101,
-            )?;
-            check_accepted()?;
-            wait_flash_ready()
-        })();
-        let restored = restore_controller(saved);
+        // The source is normally the USB page buffer in internal RAM, but
+        // stage it explicitly before unmapping OSPI. This also keeps this
+        // routine safe if a caller later supplies a slice from external
+        // Flash.
+        let mut page = [0u8; PAGE_SIZE];
+        for (target, source) in page[..length]
+            .iter_mut()
+            .zip(&data[offset..offset + length])
+        {
+            *target = unsafe { read_volatile(source) };
+        }
+        let mut saved = Controller {
+            cr: 0,
+            dlr: 0,
+            tcr: 0,
+            ccr: 0,
+            abr: 0,
+            ir: 0,
+        };
+        save_controller(&mut saved)?;
+        // See erase_sector(): this helper must not capture the Controller or
+        // cause a memcpy after the XIP mapping has been disabled.
+        let result = program_page(
+            current - EXTERNAL_FLASH_START,
+            &page[..length],
+        );
+        let restored = restore_controller(&saved);
         if let Err(error) = result {
             let _ = restored;
             return Err(error);
@@ -92,7 +120,20 @@ pub fn program(address: u32, data: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-#[derive(Clone, Copy)]
+#[inline(never)]
+#[unsafe(link_section = ".ram_code")]
+fn program_page(offset: u32, data: &[u8]) -> Result<(), Error> {
+    clear_block_protection()?;
+    write_enable()?;
+    // Keep the same two-command sequence as the working bootloader DFU
+    // writer. The calculator's flash/controller combination accepts this
+    // compatibility sequence before the normal Quad Page Program command.
+    write_command(0x33, Some(offset), data, 0x0300_2301)?;
+    write_command(0x32, Some(offset), data, 0x0300_2101)?;
+    check_accepted()?;
+    wait_flash_ready()
+}
+
 struct Controller {
     cr: u32,
     dlr: u32,
@@ -104,28 +145,26 @@ struct Controller {
 
 #[inline(never)]
 #[unsafe(link_section = ".ram_code")]
-fn save_controller() -> Result<Controller, Error> {
+fn save_controller(saved: &mut Controller) -> Result<(), Error> {
     let ospi = unsafe { &*OCTOSPI1::ptr() };
     if !ospi.cr().read().en().is_enabled() || !ospi.cr().read().fmode().is_memory_mapped() {
-        return Err(Error::Busy);
+        return Err(Error::ControllerBusy);
     }
-    let saved = Controller {
-        cr: ospi.cr().read().bits(),
-        dlr: ospi.dlr().read().bits(),
-        tcr: ospi.tcr().read().bits(),
-        ccr: ospi.ccr().read().bits(),
-        abr: ospi.abr().read().bits(),
-        ir: ospi.ir().read().bits(),
-    };
+    saved.cr = ospi.cr().read().bits();
+    saved.dlr = ospi.dlr().read().bits();
+    saved.tcr = ospi.tcr().read().bits();
+    saved.ccr = ospi.ccr().read().bits();
+    saved.abr = ospi.abr().read().bits();
+    saved.ir = ospi.ir().read().bits();
     ospi.cr().modify(|_, w| w.abort().requested());
     wait_controller_idle()?;
     write_command(0xFF, None, &[], 0x0000_0001)?;
-    Ok(saved)
+    Ok(())
 }
 
 #[inline(never)]
 #[unsafe(link_section = ".ram_code")]
-fn restore_controller(saved: Controller) -> Result<(), Error> {
+fn restore_controller(saved: &Controller) -> Result<(), Error> {
     let ospi = unsafe { &*OCTOSPI1::ptr() };
     ospi.cr().write(|w| w.en().enabled());
     ospi.fcr().write(|w| unsafe { w.bits(0x1F) });
@@ -172,7 +211,7 @@ fn wait_transfer() -> Result<(), Error> {
     for _ in 0..TIMEOUT {
         let status = ospi.sr().read();
         if status.tef().bit_is_set() {
-            return Err(Error::Flash);
+            return Err(Error::Transfer);
         }
         if status.tcf().bit_is_set() {
             ospi.fcr().write(|w| unsafe { w.bits(0x1F) });
@@ -180,7 +219,7 @@ fn wait_transfer() -> Result<(), Error> {
         }
         cortex_m::asm::nop();
     }
-    Err(Error::Busy)
+    Err(Error::Transfer)
 }
 
 #[inline(never)]
@@ -193,7 +232,7 @@ fn wait_controller_idle() -> Result<(), Error> {
         }
         cortex_m::asm::nop();
     }
-    Err(Error::Busy)
+    Err(Error::ControllerBusy)
 }
 
 #[inline(never)]
@@ -208,13 +247,25 @@ fn wait_flash_ready() -> Result<(), Error> {
     }
     let start = DWT::cycle_count();
     let timeout = FAST_CPU_MHZ * 5_000_000;
+    let mut last_cycle = start;
+    let mut stalled = 0;
     loop {
         let status = read_status(0x05)?;
         if status & 1 == 0 {
             return Ok(());
         }
-        if DWT::cycle_count().wrapping_sub(start) >= timeout {
-            return Err(Error::Busy);
+        let now = DWT::cycle_count();
+        if now == last_cycle {
+            stalled += 1;
+        } else {
+            last_cycle = now;
+            stalled = 0;
+        }
+        if stalled >= DWT_STALL_LIMIT {
+            return Err(Error::FlashBusy);
+        }
+        if now.wrapping_sub(start) >= timeout {
+            return Err(Error::FlashBusy);
         }
     }
 }
@@ -260,14 +311,17 @@ fn read_status(instruction: u8) -> Result<u8, Error> {
         .write(|w| w.en().enabled().fmode().indirect_read());
     ospi.dlr().write(|w| unsafe { w.bits(0) });
     ospi.tcr().write(|w| unsafe { w.bits(0) });
-    ospi.ccr().write(|w| unsafe { w.bits(0x0000_0101) });
+    // Status reads have an instruction phase followed by one data byte;
+    // there is no address phase.  0x0000_0101 selected ADMODE instead of
+    // DMODE and made OCTOSPI report TEF on every status read.
+    ospi.ccr().write(|w| unsafe { w.bits(0x0100_0001) });
     ospi.ir().write(|w| unsafe { w.bits(instruction as u32) });
     // Read DR before clearing TCF/FCR. This is the order used by the
     // bootloader's working read_byte_command implementation.
     for _ in 0..TIMEOUT {
         let status = ospi.sr().read();
         if status.tef().bit_is_set() {
-            return Err(Error::Flash);
+            return Err(Error::Transfer);
         }
         if status.tcf().bit_is_set() {
             let value = unsafe { read_volatile(ospi.dr().as_ptr().cast::<u8>()) };
@@ -277,7 +331,7 @@ fn read_status(instruction: u8) -> Result<u8, Error> {
         }
         cortex_m::asm::nop();
     }
-    Err(Error::Busy)
+    Err(Error::Transfer)
 }
 
 #[inline(never)]

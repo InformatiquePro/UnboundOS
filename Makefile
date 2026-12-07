@@ -75,7 +75,7 @@ example-hello: | $(BUILD)
 	cargo build --release --package unboundos-example-hello
 	mkdir -p $(dir $(EXAMPLE_HELLO_BIN))
 	$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap target/thumbv7em-none-eabihf/release/libunboundos_example_hello.a -o $(BUILD)/hello-world.lca
-	$(LLD) -T tools/app.ld --defsym=__app_flash=0x90100000 --gc-sections $(BUILD)/hello-world.lca -o $(BUILD)/hello-world.elf
+	$(LLD) -T tools/app.ld --defsym=__app_flash=0x90200000 --gc-sections $(BUILD)/hello-world.lca -o $(BUILD)/hello-world.elf
 	$(OBJCOPY) -O binary $(BUILD)/hello-world.elf $(EXAMPLE_HELLO_BIN)
 	truncate -s 65536 $(EXAMPLE_HELLO_BIN)
 
