@@ -5,8 +5,9 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::string::ToString;
+use alloc::vec::Vec;
 use graphite_ui::{Align, Font, Icon};
-use librecalc_abi::{Key, Lang, setting};
+use librecalc_abi::{AppHeader, Key, Lang, USER_APP_FLASH, setting};
 
 mod strings;
 
@@ -23,8 +24,20 @@ enum Page {
     Precision,
     Time,
     Exam,
+    Apps,
     About,
     Contributors,
+}
+
+fn installed_user_app() -> Option<&'static AppHeader> {
+    let mut headers = [0; 64];
+    let count = librecalc_abi::apps(&mut headers).unwrap_or(0) as usize;
+    let apps: Vec<&'static AppHeader> = headers[..count.min(headers.len())]
+        .iter()
+        .map(|&address| unsafe { &*(address as *const AppHeader) })
+        .collect();
+    apps.into_iter()
+        .find(|app| app.address() == USER_APP_FLASH)
 }
 
 fn read_u32(key: u32, default: u32) -> u32 {
@@ -78,6 +91,9 @@ fn main() -> u32 {
     let mut precision_input = format!("{}", get_precision());
     let mut precision_error = false;
     let mut confirm_exam = false;
+    let mut confirm_delete = false;
+    let mut delete_error = false;
+    let user_app = installed_user_app();
 
     graphite_ui::run(|ui| {
         let lang = Lang::current();
@@ -106,6 +122,7 @@ fn main() -> u32 {
             Page::Precision => s.precision_title,
             Page::Time => s.set_time,
             Page::Exam => s.exam_mode,
+            Page::Apps => s.app_manager,
             Page::About => s.about,
             Page::Contributors => s.contributors,
         };
@@ -271,15 +288,27 @@ fn main() -> u32 {
                                                 } else {
                                                     s.exam_off
                                                 };
-                                                if ui
-                                                    .list_row(
-                                                        Icon::CircleDashed,
-                                                        s.exam_mode,
+                                        if ui
+                                            .list_row(
+                                                Icon::CircleDashed,
+                                                s.exam_mode,
                                                               exam_status,
                                                     )
                                                     .clicked
                                                     {
                                                         page = Page::Exam;
+                                                    }
+
+                                                    if ui
+                                                        .list_row(
+                                                            Icon::CircleDashed,
+                                                            s.app_manager,
+                                                            s.manage,
+                                                        )
+                                                        .clicked
+                                                    {
+                                                        delete_error = false;
+                                                        page = Page::Apps;
                                                     }
 
                                                     // 11. À propos
@@ -470,6 +499,50 @@ fn main() -> u32 {
                             }
                 }
 
+                Page::Apps => {
+                    if let Some(app) = user_app {
+                        let icon = app.icon();
+                        let (color, icon) =
+                            ((icon >> 16) as u16, Icon::ALL.get(icon as usize & 0xFFFF));
+                        ui.row()
+                            .background(surface)
+                            .radius(10)
+                            .padding(10, 8)
+                            .gap(10)
+                            .align(Align::Center)
+                            .show(|ui| {
+                                ui.column()
+                                    .background(color)
+                                    .radius(10)
+                                    .padding(8, 8)
+                                    .show(|ui| {
+                                        ui.icon(*icon.unwrap_or(&Icon::CircleDashed))
+                                            .size(24)
+                                            .color(0xFFFF);
+                                    });
+                                ui.column().grow(1).gap(2).show(|ui| {
+                                    ui.text(app.name_in(lang)).font(Font::BodyStrong);
+                                    ui.text(s.user_app).font(Font::Small).color(secondary);
+                                });
+                            });
+
+                        if ui.button(s.delete_app).clicked {
+                            delete_error = false;
+                            confirm_delete = true;
+                        }
+                    } else {
+                        ui.text(s.no_apps).font(Font::Body).color(secondary);
+                    }
+
+                    if delete_error {
+                        ui.text(s.delete_app_error).font(Font::Small).color(danger);
+                    }
+
+                    if ui.button(s.back).clicked {
+                        page = Page::Main;
+                    }
+                }
+
                 Page::About => {
                     // Bouton Contributors
                     if ui
@@ -486,7 +559,7 @@ fn main() -> u32 {
                         let mut os_buf = [0u8; 32];
                         let mut abi_buf = [0u8; 32];
                         let os_ver = librecalc_abi::os_version(&mut os_buf).unwrap_or("Alpha1-Release");
-                        let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.0_Unbound");
+                        let abi_ver = librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.1_Unbound");
 
                         let bat_raw = librecalc_abi::battery().unwrap_or(0);
                         let bat_pct = bat_raw & 0xFF;
@@ -501,9 +574,9 @@ fn main() -> u32 {
                         let uptime_str = format!("{}m {}s", uptime_s / 60, uptime_s % 60);
 
                         let rows = [
-                            ("UnboundOS", os_ver),
+                                                                ("UnboundOS", os_ver),
                                                                 ("UnboundOS_APPS_ABI", abi_ver),
-                                                                ("APPS_GEN_PACK_VER", "Alpha1"),
+                                                                ("APPS_GEN_PACK_VER", "Alpha1.1"),
                                                                 (s.hardware, "NumWorks N0120"),
                                                                 (s.battery, &bat_str),
                                                                 (s.uptime, &uptime_str),
@@ -568,6 +641,21 @@ fn main() -> u32 {
                     let _ = librecalc_abi::enter_exam();
                 }
             });
+        }
+
+        if confirm_delete {
+            let buttons = [s.cancel, s.delete_app];
+            ui.dialog(s.delete_app_confirm_title, s.delete_app_confirm_message, &buttons)
+                .on_change(|picked| {
+                    confirm_delete = false;
+                    if picked == 1 {
+                        if librecalc_abi::delete_user_app().is_ok() {
+                            let _ = librecalc_abi::exit(0);
+                        } else {
+                            delete_error = true;
+                        }
+                    }
+                });
         }
     })
 }

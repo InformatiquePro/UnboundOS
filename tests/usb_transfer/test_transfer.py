@@ -150,6 +150,21 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("address == APP_START", usb)
         self.assertIn('value="0x90200000"', page)
 
+    def test_app_deletion_is_hard_bound_to_user_slot(self):
+        root = Path(__file__).parents[2]
+        process = (root / "kernel/src/process.rs").read_text()
+        syscalls = (root / "kernel/abi/src/syscalls.rs").read_text()
+        settings = (root / "apps/settings/src/lib.rs").read_text()
+
+        deletion = process[process.index("pub fn delete_user_app"):process.index("pub fn launch")]
+        self.assertIn("app_at(USER_APP_FLASH)", deletion)
+        self.assertIn("process.app.address() == USER_APP_FLASH", deletion)
+        self.assertIn("erase_sector(USER_APP_FLASH)", deletion)
+        self.assertNotIn("address:", deletion)
+        self.assertIn("delete_user_app()", syscalls)
+        self.assertIn("USER_APP_FLASH", settings)
+        self.assertIn("librecalc_abi::delete_user_app()", settings)
+
 
 if __name__ == "__main__":
     unittest.main()

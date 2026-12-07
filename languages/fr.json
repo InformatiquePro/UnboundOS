@@ -402,8 +402,16 @@
     "hardware": "Modèle",
     "battery": "Batterie",
     "uptime": "Activité",
-    "exam_confirm_message": "Seul un ordinateur pourra le désactiver.",
-    "enable": "Activer",
-    "exam_confirm_title": "Activer le mode examen ?"
-  }
+  "exam_confirm_message": "Seul un ordinateur pourra le désactiver.",
+  "enable": "Activer",
+  "exam_confirm_title": "Activer le mode examen ?",
+  "app_manager": "Gestionnaire d'apps",
+  "manage": "Gérer",
+  "user_app": "App installée",
+  "delete_app": "Supprimer l'app",
+  "no_apps": "Aucune app installée.",
+  "delete_app_confirm_title": "Supprimer cette app ?",
+  "delete_app_confirm_message": "L'app installée sera effacée de la calculatrice.",
+  "delete_app_error": "Impossible de supprimer cette app."
+}
 }

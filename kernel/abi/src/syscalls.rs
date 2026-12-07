@@ -11,7 +11,7 @@ macro_rules! syscall_definitions {
                 copy(env!("CARGO_PKG_VERSION"), buffer)
             }
             0x01 => fn abi_version(buffer: &mut [u8]) -> &str {
-                copy("1.0-Unbound", buffer)
+                copy("1.1-Unbound", buffer)
             }
             0x02 => fn reset() -> () {
                 n0120_hardware::reset()
@@ -50,6 +50,9 @@ macro_rules! syscall_definitions {
                 crate::svc::on_app_exit();
                 *next = Some(crate::process::pause(owner)?);
                 Ok(())
+            }
+            0x15 => fn delete_user_app() -> () {
+                crate::process::delete_user_app()
             }
             0x1A => fn alloc(size: u32) -> u32 {
                 let address = crate::memory::alloc(owner, size as usize, true)?;

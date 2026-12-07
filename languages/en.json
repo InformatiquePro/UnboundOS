@@ -402,8 +402,16 @@
     "hardware": "Hardware",
     "battery": "Battery",
     "uptime": "Uptime",
-    "exam_confirm_message": "Only a computer can turn it off again.",
-    "enable": "Enable",
-    "exam_confirm_title": "Enable exam mode?"
-  }
+  "exam_confirm_message": "Only a computer can turn it off again.",
+  "enable": "Enable",
+  "exam_confirm_title": "Enable exam mode?",
+  "app_manager": "App manager",
+  "manage": "Manage",
+  "user_app": "Installed app",
+  "delete_app": "Delete app",
+  "no_apps": "No app is installed.",
+  "delete_app_confirm_title": "Delete this app?",
+  "delete_app_confirm_message": "The installed app will be erased from the calculator.",
+  "delete_app_error": "This app could not be deleted."
+}
 }

@@ -105,6 +105,26 @@ pub fn apps(headers: &mut [u32]) -> u32 {
     count as u32
 }
 
+/// Remove the one app that can be installed through the user USB protocol.
+///
+/// The address is deliberately not supplied by the app. Keeping the target
+/// here makes it impossible for an app to turn this into a general-purpose
+/// external-flash erase operation.
+pub fn delete_user_app() -> Result<(), Error> {
+    if app_at(USER_APP_FLASH).is_none() {
+        return Err(Error::ENOENT);
+    }
+    let running = cortex_m::interrupt::free(|cs| {
+        PROCESSES.borrow(cs).borrow().iter().flatten().any(|process| {
+            process.app.address() == USER_APP_FLASH
+        })
+    });
+    if running {
+        return Err(Error::EBUSY);
+    }
+    crate::flash_update::erase_sector(USER_APP_FLASH).map_err(|_| Error::EIO)
+}
+
 pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
     cortex_m::interrupt::free(|cs| {
         let processes = &mut *PROCESSES.borrow(cs).borrow_mut();

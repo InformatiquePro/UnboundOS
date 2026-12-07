@@ -402,8 +402,16 @@
     "hardware": "Model",
     "battery": "Batterij",
     "uptime": "Bedrijfstijd",
-    "exam_confirm_message": "Alleen een computer kan hem weer uitschakelen.",
-    "enable": "Inschakelen",
-    "exam_confirm_title": "Examenmodus inschakelen?"
-  }
+  "exam_confirm_message": "Alleen een computer kan hem weer uitschakelen.",
+  "enable": "Inschakelen",
+  "exam_confirm_title": "Examenmodus inschakelen?",
+  "app_manager": "Appbeheer",
+  "manage": "Beheren",
+  "user_app": "Geïnstalleerde app",
+  "delete_app": "App verwijderen",
+  "no_apps": "Geen app geïnstalleerd.",
+  "delete_app_confirm_title": "Deze app verwijderen?",
+  "delete_app_confirm_message": "De geïnstalleerde app wordt van de rekenmachine gewist.",
+  "delete_app_error": "Deze app kan niet worden verwijderd."
+}
 }
