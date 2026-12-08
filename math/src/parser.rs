@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 extern crate alloc;
-use alloc::vec::Vec;
-use libm::pow;
 use crate::abi::{ExprId, MathErr};
 use crate::arena::{Arena, FuncId, Node};
+use alloc::vec::Vec;
+use libm::pow;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token<'a> {
@@ -65,17 +65,21 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
                 } else if c == b'.' && !has_dot && !has_exp {
                     has_dot = true;
                     i += 1;
-                } else if (c == b'E' || c == b'e') && !has_exp && i + 1 < bytes.len()
-                    && (bytes[i + 1].is_ascii_digit() || bytes[i + 1] == b'+' || bytes[i + 1] == b'-')
-                    {
-                        has_exp = true;
+                } else if (c == b'E' || c == b'e')
+                    && !has_exp
+                    && i + 1 < bytes.len()
+                    && (bytes[i + 1].is_ascii_digit()
+                        || bytes[i + 1] == b'+'
+                        || bytes[i + 1] == b'-')
+                {
+                    has_exp = true;
+                    i += 1;
+                    if bytes[i] == b'+' || bytes[i] == b'-' {
                         i += 1;
-                        if bytes[i] == b'+' || bytes[i] == b'-' {
-                            i += 1;
-                        }
-                    } else {
-                        break;
                     }
+                } else {
+                    break;
+                }
             }
             let s = &src[start..i];
             if !has_dot && !has_exp {
@@ -88,8 +92,16 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
                 let dot = s.find('.').unwrap();
                 let frac_len = (s.len() - dot - 1) as u32;
                 if frac_len <= 9 {
-                    let ip: i64 = if dot == 0 { 0 } else { s[..dot].parse().map_err(|_| MathErr::Syntax)? };
-                    let fp: i64 = if frac_len == 0 { 0 } else { s[dot + 1..].parse().map_err(|_| MathErr::Syntax)? };
+                    let ip: i64 = if dot == 0 {
+                        0
+                    } else {
+                        s[..dot].parse().map_err(|_| MathErr::Syntax)?
+                    };
+                    let fp: i64 = if frac_len == 0 {
+                        0
+                    } else {
+                        s[dot + 1..].parse().map_err(|_| MathErr::Syntax)?
+                    };
                     let den = 10i64.pow(frac_len);
                     out.push(Token::Rat(ip * den + fp, den));
                 } else {
@@ -107,8 +119,38 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
-            out.push(Token::Ident(&src[start..i]));
-            prev_is_val = true;
+            let ident = &src[start..i];
+            let known_identifier =
+                FuncId::from_name(ident).is_some() || matches!(ident, "Ans" | "u_n" | "u_nm1");
+            if !known_identifier && ident.bytes().any(|byte| byte.is_ascii_digit()) {
+                let mut piece_start = start;
+                let mut piece_is_digit = bytes[piece_start].is_ascii_digit();
+                for piece_end in (start + 1)..=i {
+                    let at_end = piece_end == i;
+                    let next_is_digit = !at_end && bytes[piece_end].is_ascii_digit();
+                    if at_end || next_is_digit != piece_is_digit {
+                        if piece_is_digit {
+                            let number = &src[piece_start..piece_end];
+                            if let Ok(value) = number.parse::<i64>() {
+                                out.push(Token::Int(value));
+                            } else {
+                                out.push(Token::Float(parse_f64(number)?));
+                            }
+                        } else {
+                            out.push(Token::Ident(&src[piece_start..piece_end]));
+                        }
+                        prev_is_val = true;
+                        if !at_end {
+                            out.push(Token::Star);
+                            piece_start = piece_end;
+                            piece_is_digit = next_is_digit;
+                        }
+                    }
+                }
+            } else {
+                out.push(Token::Ident(ident));
+                prev_is_val = true;
+            }
         } else if src[i..].starts_with('π') {
             if prev_is_val {
                 out.push(Token::Star);
@@ -151,7 +193,8 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
                 }
                 b'(' => {
                     if prev_is_val {
-                        if !matches!(out.last(), Some(Token::Ident(id)) if FuncId::from_name(id).is_some()) {
+                        if !matches!(out.last(), Some(Token::Ident(id)) if FuncId::from_name(id).is_some())
+                        {
                             out.push(Token::Star);
                         }
                     }

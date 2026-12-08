@@ -413,5 +413,35 @@
   "delete_app_confirm_title": "Delete this app?",
   "delete_app_confirm_message": "The installed app will be erased from the calculator.",
   "delete_app_error": "This app could not be deleted."
-}
+  },
+  "suite": {
+    "app_name": "Sequences",
+    "expressions": "Sequences",
+    "graph": "Graph",
+    "table": "Table",
+    "add_sequence": "Add a sequence",
+    "explicit": "Explicit",
+    "recursive_1": "First-order recurrence",
+    "recursive_2": "Second-order recurrence",
+    "empty": "No sequences.",
+    "add_hint": "Add a sequence to begin.",
+    "edit": "Edit",
+    "options": "Options",
+    "show": "Show",
+    "hide": "Hide",
+    "delete": "Delete",
+    "initial_0": "U0",
+    "initial_1": "U1",
+    "table_settings": "Table settings",
+    "n_start": "n start",
+    "n_end": "n end",
+    "validate": "Confirm",
+    "cancel": "Cancel",
+    "quit": "Quit",
+    "zoom": "Zoom",
+    "pan": "Pan",
+    "back": "Back",
+    "invalid_expression": "Invalid expression",
+    "no_values": "No values to calculate"
+  }
 }

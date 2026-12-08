@@ -413,5 +413,35 @@
   "delete_app_confirm_title": "Deze app verwijderen?",
   "delete_app_confirm_message": "De geïnstalleerde app wordt van de rekenmachine gewist.",
   "delete_app_error": "Deze app kan niet worden verwijderd."
-}
+  },
+  "suite": {
+    "app_name": "Rijen",
+    "expressions": "Rijen",
+    "graph": "Grafiek",
+    "table": "Tabel",
+    "add_sequence": "Rij toevoegen",
+    "explicit": "Expliciet",
+    "recursive_1": "Recursie van orde 1",
+    "recursive_2": "Recursie van orde 2",
+    "empty": "Geen rijen.",
+    "add_hint": "Voeg een rij toe om te beginnen.",
+    "edit": "Bewerken",
+    "options": "Opties",
+    "show": "Tonen",
+    "hide": "Verbergen",
+    "delete": "Verwijderen",
+    "initial_0": "U0",
+    "initial_1": "U1",
+    "table_settings": "Tabelinstellingen",
+    "n_start": "n begin",
+    "n_end": "n einde",
+    "validate": "Bevestigen",
+    "cancel": "Annuleren",
+    "quit": "Afsluiten",
+    "zoom": "Zoom",
+    "pan": "Verplaatsen",
+    "back": "Terug",
+    "invalid_expression": "Ongeldige expressie",
+    "no_values": "Geen waarden om te berekenen"
+  }
 }

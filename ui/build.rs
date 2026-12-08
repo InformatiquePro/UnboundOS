@@ -18,7 +18,7 @@ const FONTS: [(&str, &str, f32); 7] = [
     ("DisplayStrong", "SemiBold", 48.0),
 ];
 /// The math characters the font has beyond Latin-1. It has no θ, Σ or Π: use ∑ and ∏.
-const EXTRA: &str = "ΔΩπ∂∅∏∑−√∞∫≈≠≤≥";
+const EXTRA: &str = "ΔΩπ∂∅∏∑−√∞∫≈≠≤≥₀₁₂";
 /// Each icon comes in these sizes; graphite_ui picks by index.
 const ICON_SIZES: [f32; 3] = [16.0, 20.0, 24.0];
 /// Lucide's names and characters in assets/lucide.ttf (lucide-static 1.70.0, font/info.json).

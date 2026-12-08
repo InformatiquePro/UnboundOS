@@ -413,5 +413,35 @@
   "delete_app_confirm_title": "Supprimer cette app ?",
   "delete_app_confirm_message": "L'app installée sera effacée de la calculatrice.",
   "delete_app_error": "Impossible de supprimer cette app."
-}
+  },
+  "suite": {
+    "app_name": "Suites",
+    "expressions": "Suites",
+    "graph": "Graphique",
+    "table": "Tableau",
+    "add_sequence": "Ajouter une suite",
+    "explicit": "Explicite",
+    "recursive_1": "Récurrence d'ordre 1",
+    "recursive_2": "Récurrence d'ordre 2",
+    "empty": "Aucune suite.",
+    "add_hint": "Ajoutez une suite pour commencer.",
+    "edit": "Modifier",
+    "options": "Options",
+    "show": "Afficher",
+    "hide": "Masquer",
+    "delete": "Supprimer",
+    "initial_0": "U0",
+    "initial_1": "U1",
+    "table_settings": "Réglages du tableau",
+    "n_start": "n début",
+    "n_end": "n fin",
+    "validate": "Valider",
+    "cancel": "Annuler",
+    "quit": "Quitter",
+    "zoom": "Zoom",
+    "pan": "Déplacer",
+    "back": "Retour",
+    "invalid_expression": "Expression invalide",
+    "no_values": "Aucune valeur calculable"
+  }
 }
