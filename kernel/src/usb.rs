@@ -77,7 +77,7 @@ pub fn init() {
     let allocator = cortex_m::singleton!(: UsbBusAllocator<UsbBus<Usb>> = initialize_usb(FAST_CPU_MHZ * 500_000)).unwrap();
     let serial = cortex_m::singleton!(: [u8; 16] = [0; 16]).unwrap();
     let class = Protocol::new(allocator);
-    let usb = UsbDeviceBuilder::new(allocator, UsbVidPid(0x0483, 0xA291))
+    let usb = UsbDeviceBuilder::new(allocator, UsbVidPid(0x0483, 0xA292))
         .strings(&[StringDescriptors::default()
             .manufacturer("UnboundOS")
             .product(USB_PRODUCT)
