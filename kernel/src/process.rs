@@ -320,7 +320,24 @@ pub fn exit(owner: u32, result: Result<u32, Error>) -> usize {
         let processes = &mut *PROCESSES.borrow(cs).borrow_mut();
         let mut parent = None;
         if let Some(slot) = owner.checked_sub(1) {
-            parent = processes[slot as usize].take().and_then(|p| p.parent);
+            if let Some(process) = processes[slot as usize].take() {
+                parent = process.parent;
+                if process.nwa_address != 0 {
+                    // The NWA code has stopped, but its fixed runtime window
+                    // still contains its data, bss, heap and shim state.
+                    // Clear that window before releasing its ownership. Do
+                    // not clear the process stack: the SVC return path still
+                    // needs it until the parent context has been selected.
+                    unsafe {
+                        core::ptr::write_bytes(
+                            crate::nwa::runtime_base() as *mut u8,
+                            0,
+                            crate::nwa::runtime_capacity() as usize,
+                        );
+                    }
+                    cortex_m::asm::dsb();
+                }
+            }
             memory::free_by_owner(owner);
         }
         let Some(id) = parent else {

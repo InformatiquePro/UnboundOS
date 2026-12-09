@@ -530,6 +530,19 @@ class NwaSourceContractTests(unittest.TestCase):
         self.assertIn("runtime_bytes,", process)
         self.assertIn("process.nwa_heap = crate::nwa::runtime_base() + initial_bytes as u32;", process)
 
+    def test_nwa_exit_wipes_runtime_before_releasing_its_pages(self):
+        process = (ROOT / "kernel/src/process.rs").read_text()
+        exit_path = process[process.index("pub fn exit("):process.index("pub fn pause(")]
+        self.assertIn("if process.nwa_address != 0", exit_path)
+        self.assertIn("crate::nwa::runtime_base() as *mut u8", exit_path)
+        self.assertIn("crate::nwa::runtime_capacity() as usize", exit_path)
+        self.assertIn("core::ptr::write_bytes(", exit_path)
+        self.assertIn("cortex_m::asm::dsb();", exit_path)
+        self.assertLess(
+            exit_path.index("core::ptr::write_bytes("),
+            exit_path.index("memory::free_by_owner(owner)"),
+        )
+
     def test_newlib_weak_stdio_storage_is_not_a_null_function_or_heap_pointer(self):
         source = kernel_driver_source()
         process = (ROOT / "kernel/src/process.rs").read_text()
