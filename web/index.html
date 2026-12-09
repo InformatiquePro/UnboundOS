@@ -14,7 +14,7 @@
         <div>
           <p class="eyebrow">UNBOUNDED / N0120</p>
           <h1>USB manager</h1>
-          <p class="intro">Installez des apps et scripte python pour UnboundOS.</p>
+        <p class="intro">Installez des apps UnboundOS ou des applications NumWorks NWA.</p>
         </div>
         <button id="connect" class="button primary">Connecter la calculatrice</button>
       </header>
@@ -48,11 +48,19 @@
         </article>
 
         <article class="card">
-          <p class="eyebrow">03 / scripts</p>
+          <p class="eyebrow">04 / scripts</p>
           <h2>Envoyer un script</h2>
           <p class="muted">Les fichiers <code>.py</code> sont prêts pour Python. Le firmware actuel répondra « non supporté ».</p>
           <label class="file-picker">Choisir un script<input id="script-file" type="file" accept=".py,text/x-python,text/plain"></label>
           <button id="send-script" class="button" disabled>Envoyer le script</button>
+        </article>
+
+        <article class="card">
+          <p class="eyebrow">03 / applications NWA</p>
+          <h2>Installer une app NumWorks</h2>
+          <p class="muted">Choisissez directement un fichier <code>.nwa</code>. Le kernel réserve d’abord un emplacement, puis le navigateur écrit le fichier directement en Flash externe, sans le copier en RAM. Le bootloader et son DFU ne sont jamais touchés.</p>
+          <label class="file-picker">Choisir une application<input id="nwa-file" type="file" accept=".nwa,application/octet-stream"></label>
+          <button id="send-nwa" class="button" disabled>Installer l’app NWA</button>
         </article>
 
       </section>
@@ -63,6 +71,6 @@
 
       </section>
     </main>
-    <p>Site hébergé sur les workers de Cloudflare. Site fait avec l'aide de l'ia.</p>
+    <p>Site hébergé sur les workers de Cloudflare. Site fait avec l'aide de l'ia. Version-2</p>
   </body>
 </html>

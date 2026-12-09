@@ -1,5 +1,5 @@
-const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa291, get: [1, 2, 3, 4], app: 0x10, script: 0x11 });
-const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée" });
+const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa291, get: [1, 2, 3, 4], app: 0x10, script: 0x11, nwa: 0x12, nwaPlace: 0x13, files: 0x14 });
+const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée", 16: "NWA · stockage occupé ou insuffisant", 17: "NWA · ELF ou relocation invalide", 18: "NWA · symbole non supporté", 19: "NWA · mémoire RAM insuffisante", 20: "NWA · écriture Flash échouée", 21: "NWA · débordement d’adresse", 22: "NWA · emplacement réservé" });
 const $ = (id) => document.getElementById(id);
 let device = null;
 let endpoints = null;
@@ -9,7 +9,7 @@ function setNotice(message, error = false) { $("notice").textContent = message; 
 function setProgress(percent, label) { $("progress").value = percent; $("progress-percent").textContent = `${percent} %`; $("progress-label").textContent = label; }
 function parseAddress(value) { const address = Number(value); return Number.isSafeInteger(address) ? address : null; }
 function selectedFile(id) { return $(id).files?.[0] ?? null; }
-function updateButtons() { const connected = Boolean(device); $("send-app").disabled = !(connected && selectedFile("app-file")); $("send-script").disabled = !(connected && selectedFile("script-file")); }
+function updateButtons() { const connected = Boolean(device); $("send-app").disabled = !(connected && selectedFile("app-file")); $("send-script").disabled = !(connected && selectedFile("script-file")); $("send-nwa").disabled = !(connected && selectedFile("nwa-file")); }
 
 async function connect() {
   if (!navigator.usb) throw new Error("WebUSB n’est pas disponible. Utilisez Chrome ou Chromium en HTTPS.");
@@ -90,6 +90,24 @@ async function sendPayload(command, address, payload, label) {
   setProgress(100, `${label} · transfert terminé`);
   setNotice(`${label} terminé. Redémarrez la calculatrice pour utiliser l’écriture.`); log(`${label} · ${STATUS[0]}`);
 }
+async function requestNwaPlacement(length) {
+  if (!device || !endpoints) throw new Error("Connectez d’abord la calculatrice.");
+  const packet = makeHeader(USB.nwaPlace, 0, length);
+  setProgress(0, "NWA · recherche d’un emplacement Flash");
+  log(`NWA · demande d’emplacement pour ${length.toLocaleString("fr-FR")} octets`);
+  const result = await usbStep(device.transferOut(endpoints.outEndpoint, packet), "NWA · réservation");
+  if (result.status !== "ok") throw new Error("La demande d’emplacement USB a été interrompue.");
+  const received = await usbStep(device.transferIn(endpoints.inEndpoint, 1), "NWA · ACK réservation");
+  const receivedStatus = received.data?.getUint8(0);
+  if (receivedStatus !== 5) throw new Error(STATUS[receivedStatus] ?? `Statut USB ${receivedStatus}.`);
+  const completion = await usbStep(device.transferIn(endpoints.inEndpoint, 5), "NWA · emplacement");
+  if (!completion.data || completion.data.byteLength < 5) throw new Error("Réponse d’emplacement NWA incomplète.");
+  const completionStatus = completion.data.getUint8(0);
+  if (completionStatus !== 22) throw new Error(STATUS[completionStatus] ?? `Statut USB ${completionStatus}.`);
+  const address = completion.data.getUint32(1, true);
+  log(`NWA · emplacement réservé à 0x${address.toString(16).padStart(8, "0")}`);
+  return address;
+}
 function join(first, second) { const result = new Uint8Array(first.byteLength + second.byteLength); result.set(first); result.set(second, first.byteLength); return result; }
 function confirmWrite(label) { return window.confirm(`${label}\n\nL’écriture vise uniquement la Flash externe. Continuer ?`); }
 
@@ -105,7 +123,16 @@ async function sendScript() {
   const data = await file.arrayBuffer(); if (new Uint8Array(data).byteLength === 0) throw new Error("Le script est vide.");
   if (confirmWrite("Envoyer ce script ?")) await sendPayload(USB.script, 0, data, "Script");
 }
+async function sendNwa() {
+  const file = selectedFile("nwa-file"); if (!file) throw new Error("Choisissez un fichier .nwa."); const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); const view = new DataView(data);
+  if (bytes.length < 52 || new TextDecoder().decode(bytes.slice(0, 4)) !== "\x7fELF" || bytes[4] !== 1 || bytes[5] !== 1 || view.getUint16(16, true) !== 1 || view.getUint16(18, true) !== 40) throw new Error("Le fichier doit être un ELF32 ARM relocatable (.nwa).");
+  if (data.byteLength > 0x5df000) throw new Error("Ce fichier NWA est trop volumineux pour le stockage réservé.");
+  if (confirmWrite("Installer cette application NWA ?")) {
+    const address = await requestNwaPlacement(data.byteLength);
+    await sendPayload(USB.files, address, data, "NWA");
+  }
+}
 
 async function run(action) { try { await action(); } catch (error) { const message = error instanceof Error ? error.message : "Opération impossible."; setNotice(message, true); $("progress-label").textContent = "Transfert interrompu"; log(message); } }
-$("connect").addEventListener("click", () => run(connect)); $("send-app").addEventListener("click", () => run(sendApp)); $("send-script").addEventListener("click", () => run(sendScript));
-["app-file", "script-file"].forEach((id) => $(id).addEventListener("change", updateButtons));
+$("connect").addEventListener("click", () => run(connect)); $("send-app").addEventListener("click", () => run(sendApp)); $("send-script").addEventListener("click", () => run(sendScript)); $("send-nwa").addEventListener("click", () => run(sendNwa));
+["app-file", "script-file", "nwa-file"].forEach((id) => $(id).addEventListener("change", updateButtons));

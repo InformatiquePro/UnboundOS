@@ -13,6 +13,9 @@ import struct
 
 APP = 0x10
 SCRIPT = 0x11
+NWA = 0x12
+NWA_PLACE = 0x13
+FILES = 0x14
 ACK_RECEIVED = 5
 OK = 0
 UNSUPPORTED = 3
@@ -23,6 +26,9 @@ APP_START = 0x9020_0000
 SECTOR_SIZE = 0x1_0000
 PAGE_SIZE = 256
 MAX_PACKET = 64
+NWA_START = 0x9021_0000
+NWA_END = 0x9080_0000
+NWA_RECORD_SIZE = 0x100
 
 
 class TransferTimeout(RuntimeError):
@@ -194,3 +200,32 @@ def send_from_host(device: KernelTransfer, payload: bytes) -> list[int]:
         if response[1] != OK:
             return statuses
     return statuses
+
+
+class NwaPlacementModel:
+    """Model the two-step NWA reservation and direct Flash stream."""
+
+    def __init__(self):
+        self.reservation: tuple[int, int] | None = None
+        self.next_slot = NWA_START
+        self.writes: list[tuple[int, bytes]] = []
+
+    def place(self, length: int) -> tuple[int, int, int]:
+        if length <= 0 or length > NWA_END - NWA_START:
+            return (INVALID, 0, 0)
+        if self.reservation is not None:
+            return (16, 0, 0)
+        slot = self.next_slot
+        self.reservation = (slot, length)
+        return (ACK_RECEIVED, NWA_PLACE, slot)
+
+    def receive_file(self, slot: int, payload: bytes) -> list[int]:
+        if self.reservation != (slot, len(payload)):
+            return [DENIED]
+        address = slot + NWA_RECORD_SIZE
+        for packet in host_packets(FILES, slot, payload):
+            chunk = packet.data[9:] if packet.payload_offset == 0 else packet.data
+            self.writes.append((address, bytes(chunk)))
+            address += len(chunk)
+        self.reservation = None
+        return [ACK_RECEIVED, OK] * len(host_packets(FILES, slot, payload))

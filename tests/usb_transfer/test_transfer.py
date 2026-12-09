@@ -1,19 +1,28 @@
 from __future__ import annotations
 
 from pathlib import Path
+import struct
 import unittest
 
-from model import (
+from .model import (
     ACK_RECEIVED,
     APP,
     APP_START,
+    DENIED,
     HOME_START,
     INVALID,
     NorFlash,
     OK,
     SCRIPT,
+    NWA,
+    NWA_PLACE,
+    FILES,
+    NWA_START,
+    NWA_END,
+    NwaPlacementModel,
     UNSUPPORTED,
     KernelTransfer,
+    MAX_PACKET,
     host_packets,
     make_header,
     send_from_host,
@@ -30,6 +39,67 @@ def demo_app() -> bytes:
 
 
 class UsbTransferTests(unittest.TestCase):
+    def test_nwa_placement_is_a_header_only_request(self):
+        payload_length = 0x1_0000 + 37
+        # Placement has no file payload: its one packet is made explicitly.
+        packet = make_header(NWA_PLACE, 0, payload_length)
+        self.assertEqual(len(packet), 9)
+        command, address, length = struct.unpack_from("<BII", packet)
+        self.assertEqual((command, address, length), (NWA_PLACE, 0, payload_length))
+
+    def test_nwa_placement_returns_flash_slot_then_streams_without_file_ram_copy(self):
+        payload = b"\x7fELF" + bytes(range(256)) * 300
+        model = NwaPlacementModel()
+        ack, status, slot = model.place(len(payload))
+        self.assertEqual(ack, ACK_RECEIVED)
+        self.assertEqual(status, NWA_PLACE)
+        self.assertGreaterEqual(slot, NWA_START)
+        self.assertLess(slot + 0x100 + len(payload), NWA_END)
+        self.assertEqual(model.receive_file(slot, payload)[0], ACK_RECEIVED)
+        self.assertIsNone(model.reservation)
+        self.assertEqual(b"".join(chunk for _, chunk in model.writes), payload)
+        self.assertEqual(model.writes[0][0], slot + 0x100)
+
+    def test_nwa_file_cannot_use_an_unreserved_or_bootloader_address(self):
+        model = NwaPlacementModel()
+        payload = b"payload"
+        self.assertEqual(model.receive_file(0x0800_0000, payload), [DENIED])
+        self.assertEqual(model.receive_file(NWA_START, payload), [DENIED])
+
+    def test_nwa_placement_rejects_second_active_reservation(self):
+        model = NwaPlacementModel()
+        self.assertEqual(model.place(100)[:2], (ACK_RECEIVED, NWA_PLACE))
+        self.assertEqual(model.place(100), (16, 0, 0))
+
+    def test_nwa_placement_rejects_out_of_storage_size(self):
+        model = NwaPlacementModel()
+        status, _, _ = model.place(NWA_END - NWA_START + 1)
+        self.assertEqual(status, INVALID)
+
+    def test_browser_packetization_accepts_nwa_without_a_flash_address(self):
+        payload = (Path(__file__).parents[2] / "examples_nwa/paper.nwa").read_bytes()
+        packets = host_packets(NWA, 0, payload)
+        self.assertEqual(packets[0].data[:9], make_header(NWA, 0, len(payload)))
+        self.assertEqual(b"".join(packet.data[9:] if index == 0 else packet.data
+                                  for index, packet in enumerate(packets)), payload)
+        self.assertTrue(all(len(packet.data) <= MAX_PACKET for packet in packets))
+
+    def test_large_nwa_header_uses_the_reserved_storage_allocator(self):
+        payload = (Path(__file__).parents[2] / "examples_nwa/AelyxV2-NumWorks.nwa").read_bytes()
+        packets = host_packets(NWA, 0, payload)
+        command, address, length = struct.unpack_from("<BII", packets[0].data)
+        self.assertEqual((command, address, length), (NWA, 0, len(payload)))
+        self.assertEqual(sum(len(packet.data[9:] if index == 0 else packet.data)
+                             for index, packet in enumerate(packets)), len(payload))
+
+    def test_rider_transfer_ends_with_the_expected_final_packet(self):
+        payload = (Path(__file__).parents[2] / "examples_nwa/rider.nwa").read_bytes()
+        packets = host_packets(NWA, 0, payload)
+        self.assertEqual(len(packets), 4093)
+        self.assertEqual(len(packets[-1].data), 45)
+        self.assertEqual(sum(len(packet.data[9:] if index == 0 else packet.data)
+                             for index, packet in enumerate(packets)), len(payload))
+
     def test_browser_packetization_is_full_speed_safe(self):
         payload = demo_app()
         packets = host_packets(APP, APP_START, payload)
@@ -149,6 +219,19 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("USER_APP_FLASH", process)
         self.assertIn("address == APP_START", usb)
         self.assertIn('value="0x90200000"', page)
+
+    def test_nwa_uses_explicit_place_then_files_commands(self):
+        root = Path(__file__).parents[2]
+        usb = (root / "kernel/src/usb.rs").read_text()
+        web = (root / "web/usb.js").read_text()
+        self.assertIn("SEND_NWA_PLACE: u8 = 0x13", usb)
+        self.assertIn("SEND_FILES: u8 = 0x14", usb)
+        self.assertIn("NWA_RESERVATION", usb)
+        self.assertIn("status_with_address", usb) if "status_with_address" in usb else self.assertIn("Response::placement", usb)
+        self.assertIn("USB.nwaPlace", web)
+        self.assertIn("USB.files", web)
+        self.assertIn("requestNwaPlacement", web)
+        self.assertNotIn("0x080", web)
 
     def test_app_deletion_is_hard_bound_to_user_slot(self):
         root = Path(__file__).parents[2]

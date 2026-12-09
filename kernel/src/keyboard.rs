@@ -5,6 +5,7 @@ use librecalc_abi::{Error, Key};
 use n0120_hardware::{Backlight, micros};
 
 static STATE: Mutex<Cell<(u64, bool, u8)>> = Mutex::new(Cell::new((0, false, 0)));
+static HOME_HOLD: Mutex<Cell<(u64, bool)>> = Mutex::new(Cell::new((0, false)));
 type Screen = (Backlight, u8, u64, u64);
 static SCREEN: Mutex<RefCell<Option<Screen>>> = Mutex::new(RefCell::new(None));
 
@@ -62,7 +63,25 @@ pub fn scan(owner: u32, next: &mut Option<usize>) -> u64 {
         if pressed & !(1 << Key::Shift as u8 | 1 << Key::Alpha as u8) != 0 {
             (shift, alpha) = (false, alpha & 2);
         }
-        let force_close = keys & FORCE_CLOSE == FORCE_CLOSE && pressed & FORCE_CLOSE != 0;
+        let force_close_combo = keys & FORCE_CLOSE == FORCE_CLOSE && pressed & FORCE_CLOSE != 0;
+        let mut home_hold = HOME_HOLD.borrow(cs).get();
+        let home_down = Key::Home.is_pressed(keys);
+        let force_close_home = if home_down {
+            if home_hold.0 == 0 {
+                home_hold.0 = now;
+            }
+            if now.saturating_sub(home_hold.0) >= 3_000_000 && !home_hold.1 {
+                home_hold.1 = true;
+                true
+            } else {
+                false
+            }
+        } else {
+            home_hold = (0, false);
+            false
+        };
+        HOME_HOLD.borrow(cs).set(home_hold);
+        let force_close = force_close_combo || force_close_home;
         if force_close {
             (shift, alpha) = (false, 0);
         }

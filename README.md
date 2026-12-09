@@ -17,6 +17,11 @@ Do you have the application's .vin ready to flash? you can go to the online tool
 Are you a developer and would you like to port your app to UnboundOS? see the example app [here](https://github.com/InformatiquePro/UnboundOS/tree/dev/examples/hello-world)  
 *Note : many LibreCalc apps can be compatible, the basics being the same. However, a compatibility check remains necessary.*
 
+
+## NWA
+UnboundOS is now compatible with NWA with some bugs, and a long transfer but it works now!  
+you can flash the nwa app from the [online flasher](https://unboundos.charles-elie.fr/)  
+
 ## Workspace
 - `bootloader/` is the bootloader that lives in the internal flash. Its goal is to boot the kernel from external flash, and to provide a DFU interface for flashing.
 - `kernel/` is the kernel that lives in the external flash. It is responsible for providing safe access to the hardware for the userspace.

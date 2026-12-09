@@ -8,3 +8,9 @@ __pycache__/
 .vscode
 .agent
 .codex
+examples_nwa
+/vendor/eadk_nwa/
+/vendor/epsilon-sample-app-c/
+/vendor/sample_cpp/
+/vendor/sample_rust/
+

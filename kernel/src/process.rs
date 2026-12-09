@@ -4,7 +4,9 @@ use cortex_m::{
     interrupt::Mutex,
     peripheral::{FPU, SCB},
 };
-use librecalc_abi::{APP_FLASH, AppHeader, Error, SCREEN_COPY, USER_APP_FLASH, app::APP_MAGIC};
+use librecalc_abi::{
+    APP_FLASH, AppHeader, Error, NwaFault, SCREEN_COPY, USER_APP_FLASH, app::APP_MAGIC,
+};
 
 use crate::memory::{self, PAGE_SIZE};
 
@@ -26,17 +28,75 @@ pub struct Process {
     pub stack_ptr: usize,
     pub parent: Option<u32>,
     pub globals: usize,
+    pub nwa_address: u32,
+    pub nwa_ram_size: u32,
+    pub nwa_heap: u32,
 }
 
 type Processes = [Option<Process>; MAX_PROCESSES];
 
 static PROCESSES: Mutex<RefCell<Processes>> = Mutex::new(RefCell::new([None; MAX_PROCESSES]));
+static LAST_NWA_FAULT: Mutex<RefCell<Option<NwaFault>>> = Mutex::new(RefCell::new(None));
+
+pub fn take_nwa_fault(output: &mut NwaFault) -> u32 {
+    cortex_m::interrupt::free(|cs| {
+        let Some(fault) = LAST_NWA_FAULT.borrow(cs).borrow_mut().take() else {
+            return 0;
+        };
+        *output = fault;
+        1
+    })
+}
+
+pub fn clear_nwa_fault() {
+    cortex_m::interrupt::free(|cs| {
+        LAST_NWA_FAULT.borrow(cs).borrow_mut().take();
+    });
+}
 
 pub fn current() -> Option<(u32, Process)> {
     cortex_m::interrupt::free(|cs| {
         let processes = PROCESSES.borrow(cs).borrow();
         let mut entries = (1..).zip(processes.iter());
         entries.find_map(|(id, entry)| Some((id, entry.filter(|p| p.state == State::Running)?)))
+    })
+}
+
+pub fn nwa_current() -> Option<u32> {
+    current().and_then(|(_, process)| (process.nwa_address != 0).then_some(process.nwa_address))
+}
+
+pub fn nwa_runtime_base() -> Option<u32> {
+    nwa_current().map(|_| crate::nwa::runtime_base())
+}
+
+pub fn nwa_runtime_size() -> Option<u32> {
+    current().and_then(|(_, process)| (process.nwa_address != 0).then_some(process.nwa_ram_size))
+}
+
+pub fn nwa_is_running(address: u32) -> bool {
+    cortex_m::interrupt::free(|cs| {
+        PROCESSES.borrow(cs).borrow().iter().flatten().any(|process| {
+            process.nwa_address == address && process.state == State::Running
+        })
+    })
+}
+
+pub fn nwa_heap_alloc(owner: u32, increment: i32) -> Result<u32, Error> {
+    cortex_m::interrupt::free(|cs| {
+        let mut processes = PROCESSES.borrow(cs).borrow_mut();
+        let process = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
+        if process.nwa_address == 0 || increment < 0 {
+            return Err(Error::EINVAL);
+        }
+        let next = process.nwa_heap.checked_add(increment as u32).ok_or(Error::ENOMEM)?;
+        let end = crate::nwa::heap_end();
+        if next > end {
+            return Err(Error::ENOMEM);
+        }
+        let previous = process.nwa_heap;
+        process.nwa_heap = next;
+        Ok(previous)
     })
 }
 
@@ -147,7 +207,7 @@ pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
 
         let (id, next) = match paused {
             Some(slot) => (slot as u32 + 1, Ok(())),
-            None => match create(processes, app, Some(owner)) {
+            None => match create(processes, app, Some(owner), None) {
                 Ok(stack_ptr) => return Ok(stack_ptr),
                 Err(error) => (owner, Err(error)),
             },
@@ -172,6 +232,89 @@ pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
     })
 }
 
+pub fn launch_nwa(owner: u32, address: u32, ram_size: u32) -> Result<usize, Error> {
+    let app = find_nwa_manager().ok_or(Error::ENOENT)?;
+    if ram_size as usize > crate::nwa::runtime_capacity() as usize {
+        return Err(Error::ENOMEM);
+    }
+    cortex_m::interrupt::free(|cs| {
+        let processes = &mut *PROCESSES.borrow(cs).borrow_mut();
+        // Pause the manager exactly like a normal app launch. Keeping two
+        // processes marked Running would make the scheduler continue drawing
+        // the manager while its child was already using the NWA RAM window.
+        let globals = memory::alloc(owner, PAGE_SIZE, true)?;
+        unsafe {
+            core::ptr::copy_nonoverlapping(GLOBALS as *const u8, globals as *mut u8, PAGE_SIZE)
+        };
+        memory::free(owner, GLOBALS)?;
+        let manager = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
+        *manager = Process {
+            state: State::Paused,
+            stack_ptr: cortex_m::register::psp::read() as usize,
+            globals,
+            ..*manager
+        };
+
+        let stack_ptr = match create(processes, app, Some(owner), Some((address, ram_size))) {
+            Ok(stack_ptr) => stack_ptr,
+            Err(error) => {
+                let manager = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
+                take_area(owner)?;
+                let saved = manager.globals as *const u8;
+                unsafe { core::ptr::copy_nonoverlapping(saved, GLOBALS as *mut u8, PAGE_SIZE) };
+                let _ = memory::free(owner, manager.globals);
+                (manager.state, manager.globals) = (State::Running, 0);
+                memory::map_pages(owner);
+                return Err(error);
+            }
+        };
+        let id = processes
+            .iter()
+            .position(|process| process.is_some_and(|process| process.stack_ptr == stack_ptr))
+            .map(|slot| slot as u32 + 1)
+            .ok_or(Error::EFAULT)?;
+        // The NWA ABI exposes `_heap_end` at the end of the complete runtime
+        // window and `nwa_sbrk` deliberately permits allocations anywhere
+        // after the initial data/bss image. Reserve and map the whole window,
+        // not only the ELF's initial `ram_size`; otherwise a malloc/sbrk call
+        // reaches an MPU-unmapped page and the child is reported as EFAULT.
+        let initial_bytes = (ram_size as usize).next_multiple_of(crate::memory::PAGE_SIZE);
+        let runtime_bytes = crate::nwa::runtime_capacity() as usize;
+        if let Err(error) = crate::memory::alloc_at(
+            id,
+            crate::nwa::runtime_base() as usize,
+            runtime_bytes,
+            true,
+        ) {
+            processes[id as usize - 1] = None;
+            crate::memory::free_by_owner(id);
+            let manager = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
+            take_area(owner)?;
+            let saved = manager.globals as *const u8;
+            unsafe { core::ptr::copy_nonoverlapping(saved, GLOBALS as *mut u8, PAGE_SIZE) };
+            let _ = memory::free(owner, manager.globals);
+            (manager.state, manager.globals) = (State::Running, 0);
+            memory::map_pages(owner);
+            return Err(error);
+        }
+        let process = processes[id as usize - 1].as_mut().ok_or(Error::EFAULT)?;
+        process.nwa_heap = crate::nwa::runtime_base() + initial_bytes as u32;
+        crate::memory::map_pages(id);
+        Ok(stack_ptr)
+    })
+}
+
+fn find_nwa_manager() -> Option<&'static AppHeader> {
+    let mut next = app_at(APP_FLASH.start);
+    while let Some(app) = next.filter(|app| app.address() < USER_APP_FLASH) {
+        if app.name().eq_ignore_ascii_case("NWA") {
+            return Some(app);
+        }
+        next = app_at((app.address() + app.size).next_multiple_of(4096));
+    }
+    None
+}
+
 pub fn exit(owner: u32, result: Result<u32, Error>) -> usize {
     cortex_m::interrupt::free(|cs| {
         let processes = &mut *PROCESSES.borrow(cs).borrow_mut();
@@ -181,7 +324,7 @@ pub fn exit(owner: u32, result: Result<u32, Error>) -> usize {
             memory::free_by_owner(owner);
         }
         let Some(id) = parent else {
-            return create(processes, unsafe { &BOOT }, None).expect("app RAM unavailable");
+            return create(processes, unsafe { &BOOT }, None, None).expect("app RAM unavailable");
         };
 
         // Restore the parent: its globals come back, and its launch call returns `result`.
@@ -251,6 +394,7 @@ fn create(
     processes: &mut Processes,
     app: &'static AppHeader,
     parent: Option<u32>,
+    nwa: Option<(u32, u32)>,
 ) -> Result<usize, Error> {
     let slot = processes
         .iter()
@@ -260,7 +404,13 @@ fn create(
     if app.ram_size as usize > PAGE_SIZE {
         return Err(Error::ENOMEM);
     }
-    take_area(id)?;
+    // The NWA child reuses the NWA manager's entry point only as a tiny
+    // trampoline. It does not render the manager UI, so reserving the full
+    // screen-sized app area would waste almost 40 KiB while the NWA already
+    // owns its separate runtime window.
+    let area_size = if nwa.is_some() { PAGE_SIZE } else { AREA };
+    let area = memory::alloc(id, area_size, true)?;
+    assert_eq!(area, GLOBALS, "globals page was not free");
     let stack = memory::alloc(id, STACK_SIZE, false).inspect_err(|_| memory::free_by_owner(id))?;
     let stack_ptr = stack + STACK_SIZE - 32 - 36;
     let registers = stack_ptr as *mut u32;
@@ -276,6 +426,9 @@ fn create(
         stack_ptr,
         parent,
         globals,
+        nwa_address: nwa.map_or(0, |(address, _)| address),
+        nwa_ram_size: nwa.map_or(0, |(_, size)| size),
+        nwa_heap: 0,
     });
     memory::map_pages(id);
     Ok(stack_ptr)
@@ -300,6 +453,7 @@ unsafe extern "C" fn fault_entry() {
         "and r0, lr, #0xC",
         "cmp r0, #0xC",
         "bne {kernel}",
+        "mrs r0, PSP",
         "bl {fault}",
         // Continue the app that gets the screen, like svc.rs after a switch.
         "ldmia r0!, {{r4-r11, lr}}",
@@ -321,9 +475,27 @@ unsafe extern "C" {
     fn HardFault();
 }
 
-extern "C" fn fault() -> usize {
+extern "C" fn fault(frame: *const u32) -> usize {
     let scb = unsafe { &*SCB::PTR };
-    unsafe { scb.cfsr.write(scb.cfsr.read()) };
+    let cfsr = scb.cfsr.read();
+    let mmfar = scb.mmfar.read();
+    let hfsr = scb.hfsr.read();
+    let bfar = scb.bfar.read();
+    let pc = unsafe { frame.add(6).read_volatile() };
+    let lr = unsafe { frame.add(5).read_volatile() };
+    let xpsr = unsafe { frame.add(7).read_volatile() };
+    cortex_m::interrupt::free(|cs| {
+        *LAST_NWA_FAULT.borrow(cs).borrow_mut() = Some(NwaFault {
+            pc,
+            lr,
+            cfsr,
+            mmfar,
+            hfsr,
+            bfar,
+            xpsr,
+        });
+    });
+    unsafe { scb.cfsr.write(cfsr) };
     let (id, _) = current().expect("app fault without a process");
     exit(id, Err(Error::EFAULT))
 }

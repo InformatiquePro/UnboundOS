@@ -27,6 +27,9 @@ const GET_ABI: u8 = 0x03;
 const GET_HARDWARE: u8 = 0x04;
 const SEND_APP: u8 = 0x10;
 const SEND_SCRIPT: u8 = 0x11;
+const SEND_NWA: u8 = 0x12;
+const SEND_NWA_PLACE: u8 = 0x13;
+const SEND_FILES: u8 = 0x14;
 
 const STATUS_OK: u8 = 0;
 const STATUS_INVALID: u8 = 1;
@@ -43,11 +46,19 @@ const STATUS_PROGRAM_CONTROLLER: u8 = 12;
 const STATUS_PROGRAM_TRANSFER: u8 = 13;
 const STATUS_PROGRAM_FLASH_BUSY: u8 = 14;
 const STATUS_PROGRAM_COMMAND: u8 = 15;
+const STATUS_NWA_STORAGE: u8 = 16;
+const STATUS_NWA_INVALID: u8 = 17;
+const STATUS_NWA_UNSUPPORTED: u8 = 18;
+const STATUS_NWA_MEMORY: u8 = 19;
+const STATUS_NWA_FLASH: u8 = 20;
+const STATUS_NWA_OVERFLOW: u8 = 21;
+const STATUS_NWA_PLACE: u8 = 22;
 // The H725 is using its internal Full-Speed PHY (HS peripheral, FS bus).
 // Bulk endpoints on a Full-Speed bus are limited to 64 bytes.
 const MAX_PACKET: usize = 64;
 const PAGE_SIZE: usize = 256;
 const SECTOR_SIZE: u32 = 0x1_0000;
+const NWA_RECORD_SIZE: u32 = 0x100;
 const APP_START: u32 = librecalc_abi::USER_APP_FLASH;
 
 struct Device {
@@ -59,7 +70,8 @@ struct Device {
 static DEVICE: Mutex<RefCell<Option<Device>>> = Mutex::new(RefCell::new(None));
 static WORK: Mutex<RefCell<Option<Packet>>> = Mutex::new(RefCell::new(None));
 static TRANSFER: Mutex<RefCell<Transfer>> = Mutex::new(RefCell::new(Transfer::new()));
-static RESPONSE: Mutex<RefCell<Option<u8>>> = Mutex::new(RefCell::new(None));
+static NWA_RESERVATION: Mutex<RefCell<Option<NwaReservation>>> = Mutex::new(RefCell::new(None));
+static RESPONSE: Mutex<RefCell<Option<Response>>> = Mutex::new(RefCell::new(None));
 
 pub fn init() {
     let allocator = cortex_m::singleton!(: UsbBusAllocator<UsbBus<Usb>> = initialize_usb(FAST_CPU_MHZ * 500_000)).unwrap();
@@ -144,7 +156,7 @@ struct Protocol<'a, B: UsbBusTrait> {
     in_ep: EndpointIn<'a, B>,
     out_ep: EndpointOut<'a, B>,
     packet: [u8; MAX_PACKET],
-    response: [u8; 1],
+    response: [u8; 5],
     response_len: usize,
 }
 
@@ -155,7 +167,7 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
             in_ep: alloc.bulk(MAX_PACKET as u16),
             out_ep: alloc.bulk(MAX_PACKET as u16),
             packet: [0; MAX_PACKET],
-            response: [0; 1],
+            response: [0; 5],
             response_len: 0,
         }
     }
@@ -176,6 +188,29 @@ struct Packet {
     length: usize,
 }
 
+#[derive(Clone, Copy)]
+struct NwaReservation {
+    slot: u32,
+    length: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Response {
+    data: [u8; 5],
+    length: usize,
+}
+
+impl Response {
+    const fn status(status: u8) -> Self {
+        Self { data: [status, 0, 0, 0, 0], length: 1 }
+    }
+
+    const fn placement(slot: u32) -> Self {
+        let address = slot.to_le_bytes();
+        Self { data: [STATUS_NWA_PLACE, address[0], address[1], address[2], address[3]], length: 5 }
+    }
+}
+
 struct Transfer {
     command: Option<u8>,
     address: u32,
@@ -184,6 +219,7 @@ struct Transfer {
     header_checked: bool,
     page: [u8; PAGE_SIZE],
     page_len: usize,
+    nwa_slot: Option<u32>,
 }
 
 impl Transfer {
@@ -196,10 +232,15 @@ impl Transfer {
             header_checked: false,
             page: [0; PAGE_SIZE],
             page_len: 0,
+            nwa_slot: None,
         }
     }
 
-    fn begin(&mut self, packet: &[u8]) -> Result<usize, u8> {
+    fn begin(
+        &mut self,
+        packet: &[u8],
+        reservation: &mut Option<NwaReservation>,
+    ) -> Result<usize, u8> {
         if packet.len() < 9 || self.command.is_some() {
             return Err(STATUS_INVALID);
         }
@@ -216,23 +257,63 @@ impl Transfer {
                     && end <= address + SECTOR_SIZE
                     && address.is_multiple_of(SECTOR_SIZE) => {}
             SEND_SCRIPT => return Err(STATUS_UNSUPPORTED),
+            SEND_NWA_PLACE if address == 0 => {
+                if reservation.is_some() || length > librecalc_abi::NWA_END - librecalc_abi::NWA_START {
+                    return Err(STATUS_NWA_STORAGE);
+                }
+                let slot = crate::nwa::reserve(length).ok_or(STATUS_NWA_STORAGE)?;
+                *reservation = Some(NwaReservation { slot, length });
+                self.command = Some(command);
+                self.address = slot;
+                self.remaining = 0;
+                self.erased = None;
+                self.header_checked = true;
+                self.page_len = 0;
+                self.nwa_slot = Some(slot);
+                return Ok(9);
+            }
+            SEND_FILES if reservation.is_some_and(|reserved| {
+                reserved.slot == address && reserved.length == length
+            }) => {
+                self.nwa_slot = Some(address);
+                self.address = address + NWA_RECORD_SIZE;
+            }
+            SEND_NWA if address == 0 && length <= librecalc_abi::NWA_END - librecalc_abi::NWA_START => {
+                let slot = crate::nwa::reserve(length).ok_or(STATUS_NWA_STORAGE)?;
+                self.nwa_slot = Some(slot);
+                self.address = slot + NWA_RECORD_SIZE;
+            }
             _ => return Err(STATUS_DENIED),
         }
         if command == SEND_APP && length != SECTOR_SIZE {
             return Err(STATUS_INVALID);
         }
         self.command = Some(command);
-        self.address = address;
+        if command != SEND_NWA && command != SEND_FILES {
+            self.address = address;
+        }
         self.remaining = length;
         self.erased = None;
         self.header_checked = false;
         self.page_len = 0;
+        if command != SEND_NWA && command != SEND_FILES {
+            self.nwa_slot = None;
+        }
+        if command == SEND_NWA {
+            // reserve() above filled this field; keep it only for this transfer.
+            self.nwa_slot = Some(self.address - NWA_RECORD_SIZE);
+        }
         Ok(9)
     }
 }
 
 fn status(status: u8) {
-    cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).replace(Some(status)));
+    cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).replace(Some(Response::status(status))));
+    NVIC::pend(Interrupt::OTG_HS);
+}
+
+fn placement_status(slot: u32) {
+    cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).replace(Some(Response::placement(slot))));
     NVIC::pend(Interrupt::OTG_HS);
 }
 
@@ -240,9 +321,10 @@ fn status(status: u8) {
 fn process_packet(packet: &Packet) {
     let Ok(offset) = cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+        let mut reservation = NWA_RESERVATION.borrow(cs).borrow_mut();
         match transfer.command {
             Some(_) => Ok(0),
-            None => transfer.begin(&packet.data[..packet.length]),
+            None => transfer.begin(&packet.data[..packet.length], &mut reservation),
         }
     })
     .map_err(|error| {
@@ -250,6 +332,23 @@ fn process_packet(packet: &Packet) {
     }) else {
         return;
     };
+    let placement = cortex_m::interrupt::free(|cs| {
+        let transfer = TRANSFER.borrow(cs).borrow();
+        (transfer.command == Some(SEND_NWA_PLACE), transfer.nwa_slot)
+    });
+    if placement.0 {
+        if packet.length != offset {
+            fail_transfer(STATUS_INVALID);
+            return;
+        }
+        cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
+        if let Some(slot) = placement.1 {
+            placement_status(slot);
+        } else {
+            fail_transfer(STATUS_NWA_STORAGE);
+        }
+        return;
+    }
     let data = &packet.data[offset..packet.length];
     let remaining = cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow().remaining);
     if data.is_empty() || data.len() as u32 > remaining {
@@ -259,9 +358,22 @@ fn process_packet(packet: &Packet) {
     let header_valid = cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
         if !transfer.header_checked {
-            let valid = data.len() >= 40
-                && &data[..4] == b"LCAP"
-                && u32::from_le_bytes(data[4..8].try_into().unwrap()) == 2;
+            let valid = match transfer.command {
+                Some(SEND_APP) => {
+                    data.len() >= 40
+                        && &data[..4] == b"LCAP"
+                        && u32::from_le_bytes(data[4..8].try_into().unwrap()) == 2
+                }
+                Some(SEND_NWA | SEND_FILES) => {
+                    data.len() >= 52
+                        && &data[..4] == b"\x7fELF"
+                        && data[4] == 1
+                        && data[5] == 1
+                        && u16::from_le_bytes(data[16..18].try_into().unwrap()) == 1
+                        && u16::from_le_bytes(data[18..20].try_into().unwrap()) == 40
+                }
+                _ => false,
+            };
             if !valid {
                 return Err(STATUS_INVALID);
             }
@@ -304,6 +416,19 @@ fn process_packet(packet: &Packet) {
             }
         }
     }
+    let finalize = cortex_m::interrupt::free(|cs| {
+        let transfer = TRANSFER.borrow(cs).borrow();
+        (transfer.remaining == 0, transfer.command, transfer.nwa_slot)
+    });
+    if finalize.0 && matches!(finalize.1, Some(SEND_NWA | SEND_FILES)) {
+        if let Some(slot) = finalize.2 {
+            if let Err(error) = crate::nwa::finalize(slot, finalize_length(slot)) {
+                fail_transfer(nwa_status(error));
+                return;
+            }
+        }
+        cortex_m::interrupt::free(|cs| NWA_RESERVATION.borrow(cs).replace(None));
+    }
     cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
         if transfer.remaining == 0 {
@@ -311,6 +436,29 @@ fn process_packet(packet: &Packet) {
         }
     });
     status(STATUS_OK);
+}
+
+fn nwa_status(error: librecalc_abi::Error) -> u8 {
+    if error == librecalc_abi::Error::ENOSYS || error == librecalc_abi::Error::ENOTSUP {
+        STATUS_NWA_UNSUPPORTED
+    } else if error == librecalc_abi::Error::ENOMEM {
+        STATUS_NWA_MEMORY
+    } else if error == librecalc_abi::Error::EIO {
+        STATUS_NWA_FLASH
+    } else if error == librecalc_abi::Error::EOVERFLOW {
+        STATUS_NWA_OVERFLOW
+    } else if error == librecalc_abi::Error::EABI {
+        STATUS_NWA_INVALID
+    } else {
+        STATUS_INVALID
+    }
+}
+
+fn finalize_length(slot: u32) -> u32 {
+    cortex_m::interrupt::free(|cs| {
+        let transfer = TRANSFER.borrow(cs).borrow();
+        transfer.address.saturating_sub(slot + NWA_RECORD_SIZE)
+    })
 }
 
 #[unsafe(link_section = ".ram_code")]
@@ -365,7 +513,14 @@ fn flash_status(error: flash_update::Error, erase: bool) -> u8 {
 
 #[unsafe(link_section = ".ram_code")]
 fn fail_transfer(error: u8) {
-    cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
+    cortex_m::interrupt::free(|cs| {
+        let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+        if matches!(transfer.command, Some(SEND_NWA | SEND_FILES)) {
+            NWA_RESERVATION.borrow(cs).replace(None);
+        }
+        transfer.command = None;
+        transfer.nwa_slot = None;
+    });
     status(error);
 }
 
@@ -394,8 +549,8 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
     fn poll(&mut self) {
         if self.response_len == 0 {
             if let Some(response) = cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).borrow_mut().take()) {
-                self.response[0] = response;
-                self.response_len = 1;
+                self.response = response.data;
+                self.response_len = response.length;
             }
         }
         if self.response_len != 0 {
@@ -415,7 +570,7 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
                 packet.data[..length].copy_from_slice(&self.packet[..length]);
                 cortex_m::interrupt::free(|cs| {
                     WORK.borrow(cs).replace(Some(packet));
-                    RESPONSE.borrow(cs).replace(Some(STATUS_RECEIVED));
+                    RESPONSE.borrow(cs).replace(Some(Response::status(STATUS_RECEIVED)));
                 });
             }
             Err(UsbError::WouldBlock) => {}
@@ -426,6 +581,7 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
     fn reset(&mut self) {
         cortex_m::interrupt::free(|cs| {
             TRANSFER.borrow(cs).replace(Transfer::new());
+            NWA_RESERVATION.borrow(cs).replace(None);
             WORK.borrow(cs).replace(None);
             RESPONSE.borrow(cs).replace(None);
         });

@@ -29,6 +29,7 @@ impl Error {
     pub const EOVERFLOW: Self = Self(-23);
     pub const EABI: Self = Self(-24);
     pub const ELIMIT: Self = Self(-25);
+    pub const ESRCH: Self = Self(-26);
 
     pub const fn code(self) -> i32 {
         self.0

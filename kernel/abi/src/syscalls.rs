@@ -54,6 +54,38 @@ macro_rules! syscall_definitions {
             0x15 => fn delete_user_app() -> () {
                 crate::process::delete_user_app()
             }
+            0x16 => fn nwa_list(headers: &mut [$crate::NwaInfo]) -> u32 {
+                Ok(crate::nwa::list(headers))
+            }
+            0x17 => fn nwa_launch(address: u32) -> u32 {
+                crate::nwa::launch(owner, address, next)?;
+                Ok(0)
+            }
+            0x18 => fn nwa_delete(address: u32) -> () {
+                crate::nwa::delete(owner, address)
+            }
+            0x19 => fn nwa_current() -> u32 {
+                Ok(crate::process::nwa_current().unwrap_or(0))
+            }
+            0x26 => fn nwa_last_fault(info: &mut [$crate::NwaFault]) -> u32 {
+                let info = info.first_mut().ok_or(Error::EINVAL)?;
+                Ok(crate::process::take_nwa_fault(info))
+            }
+            0x1C => fn nwa_runtime_base() -> u32 {
+                Ok(crate::process::nwa_runtime_base().unwrap_or(0))
+            }
+            0x1D => fn nwa_runtime_size() -> u32 {
+                Ok(crate::process::nwa_runtime_size().unwrap_or(0))
+            }
+            0x1E => fn nwa_sbrk(increment: u32) -> u32 {
+                crate::process::nwa_heap_alloc(owner, increment as i32)
+            }
+            0x1F => fn nwa_prepare() -> () {
+                crate::nwa::prepare(owner)
+            }
+            0x23 => fn nwa_entry() -> u32 {
+                crate::nwa::entry(owner)
+            }
             0x1A => fn alloc(size: u32) -> u32 {
                 let address = crate::memory::alloc(owner, size as usize, true)?;
                 if owner != 0 {
@@ -83,6 +115,17 @@ macro_rules! syscall_definitions {
             }
             0x22 => fn display_wait_for_vblank() -> () {
                 n0120_hardware::wait_for_vblank().then_some(()).ok_or(Error::ETIMEDOUT)
+            }
+            0x24 => fn display_draw_string(data: &[u32]) -> () {
+                crate::nwa::draw_string(owner, data)
+            }
+            0x25 => fn display_pull_rect(rect: Rect, pixels: &mut [u16]) -> () {
+                let [_, _, width, height] = rect.on_screen().ok_or(Error::EINVAL)?;
+                if pixels.len() != usize::from(width) * usize::from(height) {
+                    return Err(Error::EINVAL);
+                }
+                pixels.fill(0);
+                Ok(())
             }
             0x40 => fn uptime() -> u64 {
                 Ok(n0120_hardware::micros())

@@ -6,6 +6,8 @@ pub use status::Error;
 
 pub mod app;
 pub use app::{AppAllocator, AppHeader};
+pub mod nwa;
+pub use nwa::{NwaFault, NwaInfo};
 mod lang;
 pub use lang::Lang;
 pub mod syscalls;
@@ -22,6 +24,10 @@ pub const APP_FLASH: core::ops::Range<u32> = 0x9010_0000..SETTINGS;
 /// replace the program that is needed to recover and launch the calculator.
 pub const USER_APP_FLASH: u32 = 0x9020_0000;
 pub const SETTINGS: u32 = 0x903F_0000;
+/// NWA records are kept after the legacy user-app slot. The settings sector
+/// at `SETTINGS` remains reserved and is deliberately skipped by the kernel.
+pub const NWA_START: u32 = 0x9021_0000;
+pub const NWA_END: u32 = 0x9080_0000;
 
 pub mod setting {
     /// 0 = Sombre, 1 = Clair

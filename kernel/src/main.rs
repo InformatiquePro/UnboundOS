@@ -17,6 +17,7 @@ use n0120_hardware::{
 mod flash_update;
 mod keyboard;
 mod memory;
+mod nwa;
 mod process;
 mod settings;
 mod svc;

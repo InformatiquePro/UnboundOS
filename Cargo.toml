@@ -11,6 +11,7 @@ members = [
     "apps/settings",
     "apps/suite",
     "apps/home",
+    "apps/nwa",
     "examples/hello-world",
     "bootloader",
     "hardware",
