@@ -15,13 +15,21 @@ import time
 from pathlib import Path
 
 from model import APP, APP_START, host_packets
-from test_transfer import demo_app
 
 
 ROOT = Path(__file__).parents[2]
 EMULATOR = ROOT.parent / "N0120-Emulator" / "target/dist/numworks-linux-x86_64"
 DFU = ROOT / "build/librecalc.dfu"
 HEADER_SIZE = 48
+
+
+def demo_app() -> bytes:
+    data = bytearray(b"\xff" * 0x1_0000)
+    data[:4] = b"LCAP"
+    data[4:8] = (2).to_bytes(4, "little")
+    for index in range(40, len(data)):
+        data[index] = (index * 17 + 3) & 0xFF
+    return bytes(data)
 
 
 def put_word(buffer: bytearray, offset: int, value: int) -> None:

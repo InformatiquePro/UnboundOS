@@ -7,7 +7,7 @@ observable OSPI operations in `kernel/src/flash_update.rs`.
 Run them from the repository root:
 
 ```sh
-python3 -m unittest discover -s tests/usb_transfer -p 'test_*.py' -v
+python3 -m unittest tests.usb_transfer.test_transfer tests.usb_transfer.test_external_app -v
 ```
 
 For a compact diagnostic trace:
@@ -37,14 +37,33 @@ With page buffering, status `0` confirms that the packet was accepted into the
 RAM page buffer; the actual Flash operation happens when that buffer reaches
 256 bytes or when the transfer ends.
 
-The full-transfer test checks the exact 64-byte Full-Speed layout: 9 bytes of
-header plus 55 bytes of app data in packet 1, then 64-byte packets. The kernel
-now buffers those packets in RAM and programs one complete 256-byte page at a
-time, reducing the model from 1,280 page operations to 256. The model also
-checks the bootloader-compatible `0x33` then `0x32` command sequence for every
-page operation.
+The legacy full-transfer test checks the exact 64-byte Full-Speed layout: 9
+bytes of header plus 55 bytes of app data in packet 1, then 64-byte packets.
+It remains in the suite to ensure an old web flasher can still use a new
+kernel.
+
+The fast protocol advertises a 256-byte logical block through vendor request
+`0x05`. WebUSB submits one logical block at a time; the USB controller still
+splits it into at most four physical Full-Speed packets of 64 bytes. New
+commands `0x15` (native app) and `0x16` (reserved NWA file) receive one final
+status per logical block. If capability negotiation fails, the browser falls
+back to the legacy commands and 64-byte transfers.
+
+The tests reconstruct every 256-byte block from its physical packets,
+including a final block exactly 64 bytes long. Complete native and NWA
+transfers verify byte-for-byte Flash content, NWA placement reservations,
+protected address rejection, and the reduction from 1,025 legacy blocks to
+257 fast blocks for a 64 KiB app. Flash is still programmed one complete
+256-byte page at a time and uses the bootloader-compatible `0x33` then `0x32`
+command sequence.
 
 USB-installed apps use the dedicated slot `0x90200000`. The built-in range
 starts at `0x90100000` and contains `home`, so the protocol rejects attempts to
 write there. Startup validation ignores invalid app metadata and continues
 booting `home` when the user slot contains a damaged image.
+
+`test_external_app.py` also builds the real `hello-world.bin`, places it in
+that user slot and launches it in the headless N0120 emulator. It verifies the
+complete Home → external app → Home path and locks the historical Graphite UI
+variant order used by already-compiled native applications. New shared UI
+variants must be appended so that installed binaries keep their meaning.

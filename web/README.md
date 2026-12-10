@@ -25,3 +25,16 @@ page. Utilisez `build/librecalc-ext.dfu` pour une récupération externe.
 
 La page ne connaît aucune commande d’écriture vers la Flash interne située à
 `0x08000000`.
+
+## Vitesse et compatibilité
+
+Le navigateur négocie la taille logique avec le kernel. Les versions récentes
+envoient des blocs de 256 octets, ensuite découpés par l’USB Full-Speed en
+paquets physiques de 64 octets maximum. Une seule confirmation est attendue
+par bloc logique.
+
+Si le kernel ne publie pas cette capacité, la page revient automatiquement au
+protocole historique de 64 octets. Un ancien flasheur reste également
+compatible avec un kernel récent. Dans les deux modes, l’adresse d’une app
+native est vérifiée par le kernel et l’adresse d’un NWA provient obligatoirement
+de sa réservation préalable.

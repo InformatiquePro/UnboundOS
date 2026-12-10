@@ -25,11 +25,14 @@ const GET_VER: u8 = 0x01;
 const GET_OS: u8 = 0x02;
 const GET_ABI: u8 = 0x03;
 const GET_HARDWARE: u8 = 0x04;
+const GET_TRANSFER_BLOCK: u8 = 0x05;
 const SEND_APP: u8 = 0x10;
 const SEND_SCRIPT: u8 = 0x11;
 const SEND_NWA: u8 = 0x12;
 const SEND_NWA_PLACE: u8 = 0x13;
 const SEND_FILES: u8 = 0x14;
+const SEND_APP_FAST: u8 = 0x15;
+const SEND_FILES_FAST: u8 = 0x16;
 
 const STATUS_OK: u8 = 0;
 const STATUS_INVALID: u8 = 1;
@@ -56,6 +59,7 @@ const STATUS_NWA_PLACE: u8 = 22;
 // The H725 is using its internal Full-Speed PHY (HS peripheral, FS bus).
 // Bulk endpoints on a Full-Speed bus are limited to 64 bytes.
 const MAX_PACKET: usize = 64;
+const TRANSFER_BLOCK: usize = 256;
 const PAGE_SIZE: usize = 256;
 const SECTOR_SIZE: u32 = 0x1_0000;
 const NWA_RECORD_SIZE: u32 = 0x100;
@@ -155,7 +159,10 @@ struct Protocol<'a, B: UsbBusTrait> {
     interface: InterfaceNumber,
     in_ep: EndpointIn<'a, B>,
     out_ep: EndpointOut<'a, B>,
-    packet: [u8; MAX_PACKET],
+    usb_packet: [u8; MAX_PACKET],
+    block: [u8; TRANSFER_BLOCK],
+    block_len: usize,
+    fast_remaining: Option<usize>,
     response: [u8; 5],
     response_len: usize,
 }
@@ -166,7 +173,10 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
             interface: alloc.interface(),
             in_ep: alloc.bulk(MAX_PACKET as u16),
             out_ep: alloc.bulk(MAX_PACKET as u16),
-            packet: [0; MAX_PACKET],
+            usb_packet: [0; MAX_PACKET],
+            block: [0; TRANSFER_BLOCK],
+            block_len: 0,
+            fast_remaining: None,
             response: [0; 5],
             response_len: 0,
         }
@@ -176,15 +186,61 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
         match request {
             GET_VER => Some(env!("CARGO_PKG_VERSION").as_bytes()),
             GET_OS => Some(b"UnboundOS"),
-            GET_ABI => Some(b"1.0-Unbound"),
+            GET_ABI => Some(b"1.1-Unbound"),
             GET_HARDWARE => Some(b"Numworks N0120"),
+            GET_TRANSFER_BLOCK => Some(b"256"),
             _ => None,
+        }
+    }
+
+    fn queue_legacy_packet(&self, length: usize) {
+        let mut packet = Packet { data: [0; TRANSFER_BLOCK], length };
+        packet.data[..length].copy_from_slice(&self.usb_packet[..length]);
+        cortex_m::interrupt::free(|cs| {
+            WORK.borrow(cs).replace(Some(packet));
+            RESPONSE.borrow(cs).replace(Some(Response::status(STATUS_RECEIVED)));
+        });
+    }
+
+    fn begin_fast_block(&mut self, length: usize) {
+        let payload_length = (length >= 9).then(|| {
+            u32::from_le_bytes(self.usb_packet[5..9].try_into().unwrap()) as usize
+        });
+        self.fast_remaining = Some(
+            payload_length
+                .and_then(|payload| payload.checked_add(9))
+                .unwrap_or(length),
+        );
+    }
+
+    fn append_fast_packet(&mut self, length: usize) {
+        let end = self.block_len + length;
+        if end > TRANSFER_BLOCK {
+            self.block_len = 0;
+            self.fast_remaining = None;
+            status(STATUS_INVALID);
+            return;
+        }
+        self.block[self.block_len..end].copy_from_slice(&self.usb_packet[..length]);
+        self.block_len = end;
+        let remaining = self.fast_remaining.as_mut().unwrap();
+        *remaining = remaining.saturating_sub(length);
+        if self.block_len < TRANSFER_BLOCK && *remaining != 0 && length == MAX_PACKET {
+            return;
+        }
+
+        let mut packet = Packet { data: [0; TRANSFER_BLOCK], length: self.block_len };
+        packet.data[..self.block_len].copy_from_slice(&self.block[..self.block_len]);
+        cortex_m::interrupt::free(|cs| WORK.borrow(cs).replace(Some(packet)));
+        self.block_len = 0;
+        if *remaining == 0 {
+            self.fast_remaining = None;
         }
     }
 }
 
 struct Packet {
-    data: [u8; MAX_PACKET],
+    data: [u8; TRANSFER_BLOCK],
     length: usize,
 }
 
@@ -244,7 +300,11 @@ impl Transfer {
         if packet.len() < 9 || self.command.is_some() {
             return Err(STATUS_INVALID);
         }
-        let command = packet[0];
+        let command = match packet[0] {
+            SEND_APP_FAST => SEND_APP,
+            SEND_FILES_FAST => SEND_FILES,
+            command => command,
+        };
         let address = u32::from_le_bytes(packet[1..5].try_into().unwrap());
         let length = u32::from_le_bytes(packet[5..9].try_into().unwrap());
         let end = address.checked_add(length).ok_or(STATUS_INVALID)?;
@@ -564,14 +624,19 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
         if work_pending {
             return;
         }
-        match self.out_ep.read(&mut self.packet) {
+        match self.out_ep.read(&mut self.usb_packet) {
             Ok(length) => {
-                let mut packet = Packet { data: [0; MAX_PACKET], length };
-                packet.data[..length].copy_from_slice(&self.packet[..length]);
-                cortex_m::interrupt::free(|cs| {
-                    WORK.borrow(cs).replace(Some(packet));
-                    RESPONSE.borrow(cs).replace(Some(Response::status(STATUS_RECEIVED)));
-                });
+                let starts_fast = self.fast_remaining.is_none()
+                    && length != 0
+                    && matches!(self.usb_packet[0], SEND_APP_FAST | SEND_FILES_FAST);
+                if starts_fast {
+                    self.begin_fast_block(length);
+                }
+                if self.fast_remaining.is_some() {
+                    self.append_fast_packet(length);
+                } else {
+                    self.queue_legacy_packet(length);
+                }
             }
             Err(UsbError::WouldBlock) => {}
         Err(_) => status(STATUS_INVALID),
@@ -586,6 +651,8 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
             RESPONSE.borrow(cs).replace(None);
         });
         self.response_len = 0;
+        self.block_len = 0;
+        self.fast_remaining = None;
     }
 
     fn endpoint_out(&mut self, addr: EndpointAddress) {

@@ -317,8 +317,8 @@ class NwaLaunchPathTests(unittest.TestCase):
     def test_source_keeps_runtime_reservation_before_final_page_map(self):
         process = (ROOT / "kernel/src/process.rs").read_text()
         memory = (ROOT / "kernel/src/memory.rs").read_text()
-        reserve = process.index("crate::memory::alloc_at(")
-        final_map = process.index("crate::memory::map_pages(id);", reserve)
+        reserve = process.index("memory::alloc_at(")
+        final_map = process.index("memory::map_pages(id);", reserve)
         self.assertLess(reserve, final_map)
         self.assertIn("owned(memory, owner, start + page * PAGE_SIZE)", memory)
         self.assertIn("NWA_RAM_END - NWA_RAM_BASE", (ROOT / "kernel/src/nwa_driver/runtime.rs").read_text())

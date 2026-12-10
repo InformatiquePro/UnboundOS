@@ -87,7 +87,7 @@ macro_rules! syscall_definitions {
                 crate::nwa::entry(owner)
             }
             0x1A => fn alloc(size: u32) -> u32 {
-                let address = crate::memory::alloc(owner, size as usize, true)?;
+                let address = crate::process::alloc(owner, size as usize, true)?;
                 if owner != 0 {
                     crate::memory::map_pages(owner);
                 }

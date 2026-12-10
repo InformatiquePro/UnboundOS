@@ -185,13 +185,73 @@ pub fn delete_user_app() -> Result<(), Error> {
     crate::flash_update::erase_sector(USER_APP_FLASH).map_err(|_| Error::EIO)
 }
 
+fn discard(processes: &mut Processes, id: u32) -> bool {
+    let Some(slot) = id.checked_sub(1).map(|id| id as usize) else {
+        return false;
+    };
+    let Some(process) = processes.get_mut(slot).and_then(Option::take) else {
+        return false;
+    };
+    for child in processes.iter_mut().flatten() {
+        if child.parent == Some(id) {
+            child.parent = process.parent;
+        }
+    }
+    memory::free_by_owner(id);
+    true
+}
+
+fn discard_paused(processes: &mut Processes, owner: u32, protected: Option<u32>) -> bool {
+    let boot = unsafe { &BOOT }.address();
+    for keep_boot in [true, false] {
+        if let Some(slot) = processes.iter().enumerate().position(|(slot, entry)| {
+            let id = slot as u32 + 1;
+            id != owner
+                && Some(id) != protected
+                && entry.is_some_and(|process| {
+                    process.state == State::Paused
+                        && (!keep_boot || process.app.address() != boot)
+                })
+        }) {
+            return discard(processes, slot as u32 + 1);
+        }
+    }
+    false
+}
+
+fn alloc_reclaiming(
+    processes: &mut Processes,
+    owner: u32,
+    size: usize,
+    heap: bool,
+    protected: Option<u32>,
+) -> Result<usize, Error> {
+    loop {
+        match memory::alloc(owner, size, heap) {
+            Err(Error::ENOMEM) if discard_paused(processes, owner, protected) => {}
+            result => return result,
+        }
+    }
+}
+
+/// Allocate application RAM, closing suspended processes and retrying if the
+/// first attempt cannot find enough pages. The running owner is never evicted.
+pub fn alloc(owner: u32, size: usize, heap: bool) -> Result<usize, Error> {
+    cortex_m::interrupt::free(|cs| {
+        alloc_reclaiming(
+            &mut PROCESSES.borrow(cs).borrow_mut(),
+            owner,
+            size,
+            heap,
+            None,
+        )
+    })
+}
+
 pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
     cortex_m::interrupt::free(|cs| {
         let processes = &mut *PROCESSES.borrow(cs).borrow_mut();
-        let paused = processes.iter().position(|entry| {
-            entry.is_some_and(|p| p.state == State::Paused && core::ptr::eq(p.app, app))
-        });
-        let globals = memory::alloc(owner, PAGE_SIZE, true)?;
+        let globals = alloc_reclaiming(processes, owner, PAGE_SIZE, true, None)?;
         unsafe {
             core::ptr::copy_nonoverlapping(GLOBALS as *const u8, globals as *mut u8, PAGE_SIZE)
         };
@@ -205,18 +265,29 @@ pub fn launch(owner: u32, app: &'static AppHeader) -> Result<usize, Error> {
             ..*me
         };
 
+        let paused = processes.iter().position(|entry| {
+            entry.is_some_and(|p| p.state == State::Paused && core::ptr::eq(p.app, app))
+        });
+
         let (id, next) = match paused {
             Some(slot) => (slot as u32 + 1, Ok(())),
             None => match create(processes, app, Some(owner), None) {
                 Ok(stack_ptr) => return Ok(stack_ptr),
+                Err(Error::ENOMEM) => {
+                    discard(processes, owner);
+                    return Ok(create(processes, app, None, None).unwrap_or_else(|_| {
+                        create(processes, unsafe { &BOOT }, None, None)
+                            .expect("app RAM unavailable after full reclaim")
+                    }));
+                }
                 Err(error) => (owner, Err(error)),
             },
         };
-        let process = processes[id as usize - 1].as_mut().unwrap();
         if id != owner {
-            process.parent = Some(owner);
+            processes[id as usize - 1].as_mut().unwrap().parent = Some(owner);
         }
-        take_area(id).expect("no room to restore");
+        take_area(processes, id).expect("no room to restore");
+        let process = processes[id as usize - 1].as_mut().unwrap();
         let globals = process.globals as *const u8;
         unsafe { core::ptr::copy_nonoverlapping(globals, GLOBALS as *mut u8, PAGE_SIZE) };
         let _ = memory::free(id, process.globals);
@@ -239,68 +310,20 @@ pub fn launch_nwa(owner: u32, address: u32, ram_size: u32) -> Result<usize, Erro
     }
     cortex_m::interrupt::free(|cs| {
         let processes = &mut *PROCESSES.borrow(cs).borrow_mut();
-        // Pause the manager exactly like a normal app launch. Keeping two
-        // processes marked Running would make the scheduler continue drawing
-        // the manager while its child was already using the NWA RAM window.
-        let globals = memory::alloc(owner, PAGE_SIZE, true)?;
-        unsafe {
-            core::ptr::copy_nonoverlapping(GLOBALS as *const u8, globals as *mut u8, PAGE_SIZE)
-        };
-        memory::free(owner, GLOBALS)?;
-        let manager = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
-        *manager = Process {
-            state: State::Paused,
-            stack_ptr: cortex_m::register::psp::read() as usize,
-            globals,
-            ..*manager
-        };
-
-        let stack_ptr = match create(processes, app, Some(owner), Some((address, ram_size))) {
-            Ok(stack_ptr) => stack_ptr,
-            Err(error) => {
-                let manager = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
-                take_area(owner)?;
-                let saved = manager.globals as *const u8;
-                unsafe { core::ptr::copy_nonoverlapping(saved, GLOBALS as *mut u8, PAGE_SIZE) };
-                let _ = memory::free(owner, manager.globals);
-                (manager.state, manager.globals) = (State::Running, 0);
-                memory::map_pages(owner);
-                return Err(error);
-            }
-        };
-        let id = processes
-            .iter()
-            .position(|process| process.is_some_and(|process| process.stack_ptr == stack_ptr))
-            .map(|slot| slot as u32 + 1)
-            .ok_or(Error::EFAULT)?;
-        // The NWA ABI exposes `_heap_end` at the end of the complete runtime
-        // window and `nwa_sbrk` deliberately permits allocations anywhere
-        // after the initial data/bss image. Reserve and map the whole window,
-        // not only the ELF's initial `ram_size`; otherwise a malloc/sbrk call
-        // reaches an MPU-unmapped page and the child is reported as EFAULT.
-        let initial_bytes = (ram_size as usize).next_multiple_of(crate::memory::PAGE_SIZE);
-        let runtime_bytes = crate::nwa::runtime_capacity() as usize;
-        if let Err(error) = crate::memory::alloc_at(
-            id,
-            crate::nwa::runtime_base() as usize,
-            runtime_bytes,
-            true,
-        ) {
-            processes[id as usize - 1] = None;
-            crate::memory::free_by_owner(id);
-            let manager = processes[owner as usize - 1].as_mut().ok_or(Error::ESRCH)?;
-            take_area(owner)?;
-            let saved = manager.globals as *const u8;
-            unsafe { core::ptr::copy_nonoverlapping(saved, GLOBALS as *mut u8, PAGE_SIZE) };
-            let _ = memory::free(owner, manager.globals);
-            (manager.state, manager.globals) = (State::Running, 0);
-            memory::map_pages(owner);
-            return Err(error);
+        if processes
+            .get(owner.saturating_sub(1) as usize)
+            .and_then(Option::as_ref)
+            .is_none_or(|process| process.state != State::Running)
+        {
+            return Err(Error::ESRCH);
         }
-        let process = processes[id as usize - 1].as_mut().ok_or(Error::EFAULT)?;
-        process.nwa_heap = crate::nwa::runtime_base() + initial_bytes as u32;
-        crate::memory::map_pages(id);
-        Ok(stack_ptr)
+        for id in 1..=MAX_PROCESSES as u32 {
+            discard(processes, id);
+        }
+        Ok(create(processes, app, None, Some((address, ram_size))).unwrap_or_else(|_| {
+            create(processes, unsafe { &BOOT }, None, None)
+                .expect("app RAM unavailable after failed NWA launch")
+        }))
     })
 }
 
@@ -345,8 +368,8 @@ pub fn exit(owner: u32, result: Result<u32, Error>) -> usize {
         };
 
         // Restore the parent: its globals come back, and its launch call returns `result`.
+        take_area(processes, id).expect("no room to restore");
         let process = processes[id as usize - 1].as_mut().unwrap();
-        take_area(id).expect("no room to restore");
         let globals = process.globals as *const u8;
         unsafe { core::ptr::copy_nonoverlapping(globals, GLOBALS as *mut u8, PAGE_SIZE) };
         let _ = memory::free(id, process.globals);
@@ -375,7 +398,7 @@ pub fn pause(owner: u32) -> Result<usize, Error> {
 
         // Save `owner`: its registers are on its stack (PSP, see svc.rs), its globals go to a
         // page of their own, and the area goes free.
-        let globals = memory::alloc(owner, PAGE_SIZE, true)?;
+        let globals = alloc_reclaiming(processes, owner, PAGE_SIZE, true, Some(id))?;
         unsafe {
             core::ptr::copy_nonoverlapping(GLOBALS as *const u8, globals as *mut u8, PAGE_SIZE)
         };
@@ -390,8 +413,8 @@ pub fn pause(owner: u32) -> Result<usize, Error> {
         };
 
         // Restore the parent: its globals come back, and its launch call returns 0.
+        take_area(processes, id).expect("no room to restore");
         let process = processes[id as usize - 1].as_mut().unwrap();
-        take_area(id).expect("no room to restore");
         let globals = process.globals as *const u8;
         unsafe { core::ptr::copy_nonoverlapping(globals, GLOBALS as *mut u8, PAGE_SIZE) };
         let _ = memory::free(id, process.globals);
@@ -413,10 +436,14 @@ fn create(
     parent: Option<u32>,
     nwa: Option<(u32, u32)>,
 ) -> Result<usize, Error> {
-    let slot = processes
-        .iter()
-        .position(Option::is_none)
-        .ok_or(Error::EBUSY)?;
+    let slot = loop {
+        if let Some(slot) = processes.iter().position(Option::is_none) {
+            break slot;
+        }
+        if !discard_paused(processes, 0, parent) {
+            return Err(Error::EBUSY);
+        }
+    };
     let id = slot as u32 + 1;
     if app.ram_size as usize > PAGE_SIZE {
         return Err(Error::ENOMEM);
@@ -426,9 +453,21 @@ fn create(
     // screen-sized app area would waste almost 40 KiB while the NWA already
     // owns its separate runtime window.
     let area_size = if nwa.is_some() { PAGE_SIZE } else { AREA };
-    let area = memory::alloc(id, area_size, true)?;
+    let initial_bytes = nwa
+        .map(|(_, ram_size)| (ram_size as usize).next_multiple_of(PAGE_SIZE));
+    if nwa.is_some() {
+        memory::alloc_at(
+            id,
+            crate::nwa::runtime_base() as usize,
+            crate::nwa::runtime_capacity() as usize,
+            true,
+        )?;
+    }
+    let area = alloc_reclaiming(processes, id, area_size, true, parent)
+        .inspect_err(|_| memory::free_by_owner(id))?;
     assert_eq!(area, GLOBALS, "globals page was not free");
-    let stack = memory::alloc(id, STACK_SIZE, false).inspect_err(|_| memory::free_by_owner(id))?;
+    let stack = alloc_reclaiming(processes, id, STACK_SIZE, false, parent)
+        .inspect_err(|_| memory::free_by_owner(id))?;
     let stack_ptr = stack + STACK_SIZE - 32 - 36;
     let registers = stack_ptr as *mut u32;
     unsafe {
@@ -445,14 +484,14 @@ fn create(
         globals,
         nwa_address: nwa.map_or(0, |(address, _)| address),
         nwa_ram_size: nwa.map_or(0, |(_, size)| size),
-        nwa_heap: 0,
+        nwa_heap: initial_bytes.map_or(0, |bytes| crate::nwa::runtime_base() + bytes as u32),
     });
     memory::map_pages(id);
     Ok(stack_ptr)
 }
 
-fn take_area(id: u32) -> Result<(), Error> {
-    let area = memory::alloc(id, AREA, true)?;
+fn take_area(processes: &mut Processes, id: u32) -> Result<(), Error> {
+    let area = alloc_reclaiming(processes, id, AREA, true, None)?;
     assert_eq!(area, GLOBALS, "globals page was not free");
     Ok(())
 }

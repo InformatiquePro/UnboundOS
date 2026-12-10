@@ -72,6 +72,7 @@ enum Kind {
     Icon(Icon, i16),
     Image(&'static [u8], i16, i16),
     Spinner,
+    Shape(Shape),
     Shapes(Vec<Command>),
 }
 
@@ -352,7 +353,11 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             }
             None => render(&ui.commands, &previous, frame),
         }
-        previous = core::mem::take(&mut ui.commands);
+        // Keep two command buffers and alternate them. Replacing `previous`
+        // with `take()` discarded one buffer's capacity every frame; native
+        // app allocators keep their kernel pages, so repeated screen changes
+        // could eventually exhaust a small heap even after Vec deallocation.
+        core::mem::swap(&mut previous, &mut ui.commands);
 
         ui.keys = next_keys(&mut ui.held, &mut repeat, ui.animating, ui.repaint_at);
     }
@@ -477,6 +482,11 @@ impl Ui {
 
     pub fn image(&mut self, data: &'static [u8], width: i16, height: i16) -> Node<'_> {
         self.push(Kind::Image(data, width, height))
+    }
+
+    /// One shape drawn in a `width` × `height` box and clipped to it.
+    pub fn shape(&mut self, width: i16, height: i16, shape: Shape) -> Node<'_> {
+        self.push(Kind::Shape(shape)).width(width).height(height)
     }
 
     /// `shapes` drawn in a `width` × `height` box, from its top left corner and clipped to it.
@@ -820,6 +830,7 @@ impl Ui {
                 color,
                 Shape::Image(data, radius),
             ),
+            Kind::Shape(ref shape) => draw(rect, color, shape.clone()),
             Kind::Spinner => {
                 let phase = (self.now / 100_000) as i16;
                 let dots = [
@@ -852,6 +863,10 @@ impl Ui {
                 self.animating = true;
             }
             Kind::Shapes(ref shapes) => {
+                // A shapes canvas knows its command count up front. Reserving
+                // once avoids the 4/8/12 KiB page sequence caused by repeated
+                // geometric Vec growth in memory-constrained applications.
+                self.commands.reserve(shapes.len());
                 let (left, top) = (rect.x.max(clip.x), rect.y.max(clip.y));
                 let clip = Rect {
                     x: left,

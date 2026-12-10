@@ -16,6 +16,8 @@ SCRIPT = 0x11
 NWA = 0x12
 NWA_PLACE = 0x13
 FILES = 0x14
+APP_FAST = 0x15
+FILES_FAST = 0x16
 ACK_RECEIVED = 5
 OK = 0
 UNSUPPORTED = 3
@@ -26,6 +28,7 @@ APP_START = 0x9020_0000
 SECTOR_SIZE = 0x1_0000
 PAGE_SIZE = 256
 MAX_PACKET = 64
+TRANSFER_BLOCK = 256
 NWA_START = 0x9021_0000
 NWA_END = 0x9080_0000
 NWA_RECORD_SIZE = 0x100
@@ -124,12 +127,15 @@ class KernelTransfer:
         self.page = bytearray(PAGE_SIZE)
         self.page_len = 0
         self.drop_completion = drop_completion
+        self.fast = False
 
     def receive(self, packet: bytes) -> list[int]:
         if self.command is None:
             if len(packet) < 9:
                 return [INVALID]
-            command, address, length = struct.unpack_from("<BII", packet)
+            wire_command, address, length = struct.unpack_from("<BII", packet)
+            self.fast = wire_command in (APP_FAST, FILES_FAST)
+            command = APP if wire_command == APP_FAST else wire_command
             end = address + length
             if command == SCRIPT:
                 return [UNSUPPORTED]
@@ -178,20 +184,34 @@ class KernelTransfer:
                     self.erased = sector
                 self.flash.program(page_address, self.page[: self.page_len])
                 self.page_len = 0
+        if self.drop_completion and self.fast:
+            return []
         if self.drop_completion:
             return [ACK_RECEIVED]
+        if self.fast:
+            return [OK]
         return [ACK_RECEIVED, OK]
 
 
-def send_from_host(device: KernelTransfer, payload: bytes) -> list[int]:
+def send_from_host(
+    device: KernelTransfer,
+    payload: bytes,
+    fast: bool = False,
+) -> list[int]:
     """Run the browser's OUT -> ACK -> completion state machine."""
 
     statuses: list[int] = []
-    for packet in host_packets(APP, APP_START, payload):
+    command = APP_FAST if fast else APP
+    block_size = TRANSFER_BLOCK if fast else MAX_PACKET
+    for packet in host_packets(command, APP_START, payload, block_size):
         response = device.receive(packet.data)
         if not response:
             raise TransferTimeout("no response after transferOut")
         statuses.append(response[0])
+        if fast:
+            if response[0] != OK:
+                return statuses
+            continue
         if response[0] != ACK_RECEIVED:
             return statuses
         if len(response) < 2:
@@ -219,13 +239,51 @@ class NwaPlacementModel:
         self.reservation = (slot, length)
         return (ACK_RECEIVED, NWA_PLACE, slot)
 
-    def receive_file(self, slot: int, payload: bytes) -> list[int]:
+    def receive_file(self, slot: int, payload: bytes, fast: bool = False) -> list[int]:
         if self.reservation != (slot, len(payload)):
             return [DENIED]
         address = slot + NWA_RECORD_SIZE
-        for packet in host_packets(FILES, slot, payload):
+        command = FILES_FAST if fast else FILES
+        block_size = TRANSFER_BLOCK if fast else MAX_PACKET
+        packets = host_packets(command, slot, payload, block_size)
+        for packet in packets:
             chunk = packet.data[9:] if packet.payload_offset == 0 else packet.data
             self.writes.append((address, bytes(chunk)))
             address += len(chunk)
         self.reservation = None
-        return [ACK_RECEIVED, OK] * len(host_packets(FILES, slot, payload))
+        return [OK] * len(packets) if fast else [ACK_RECEIVED, OK] * len(packets)
+
+
+def physical_packets(block: bytes, max_packet: int = MAX_PACKET) -> list[bytes]:
+    """Split one WebUSB transfer into Full-Speed packets."""
+
+    return [block[offset : offset + max_packet]
+            for offset in range(0, len(block), max_packet)]
+
+
+class FastBlockAssembler:
+    """Model Protocol::poll aggregation of physical Full-Speed packets."""
+
+    def __init__(self):
+        self.block = bytearray()
+        self.remaining: int | None = None
+
+    def receive(self, packet: bytes) -> list[bytes]:
+        if self.remaining is None:
+            if not packet or packet[0] not in (APP_FAST, FILES_FAST):
+                return [packet]
+            declared = int.from_bytes(packet[5:9], "little") if len(packet) >= 9 else 0
+            self.remaining = declared + 9 if declared else len(packet)
+
+        self.block.extend(packet)
+        self.remaining = max(0, self.remaining - len(packet))
+        if (len(self.block) < TRANSFER_BLOCK
+                and self.remaining != 0
+                and len(packet) == MAX_PACKET):
+            return []
+
+        completed = bytes(self.block)
+        self.block.clear()
+        if self.remaining == 0:
+            self.remaining = None
+        return [completed]

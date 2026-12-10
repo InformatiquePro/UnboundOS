@@ -13,13 +13,6 @@ struct Allocation {
 pub const PAGE_SIZE: usize = 4096;
 pub const PAGE_COUNT: usize = 112;
 pub const APP_REGION_COUNT: usize = 14;
-/// Kernel-only workspace for reconstructing one external NOR sector.
-///
-/// This lives at the beginning of the NWA runtime window. Normal allocations
-/// already exclude that window, while the DTCM pages remain available for app
-/// stacks and globals.
-pub const RELOCATION_SCRATCH_START: usize = 0x2402_7000;
-pub const RELOCATION_SCRATCH_SIZE: usize = 0x1_0000;
 
 pub const APP_RAM: [Range<usize>; 4] = [
     AXI_SRAM.start as usize..AXI_SRAM.end as usize,
@@ -143,30 +136,6 @@ fn owned(memory: &Memory, owner: u32, page: usize) -> bool {
     })
 }
 
-fn overlaps_nwa_runtime(address: usize, end: usize) -> bool {
-    let start = crate::nwa::runtime_base() as usize;
-    let runtime_end = start + crate::nwa::runtime_capacity() as usize;
-    address < runtime_end && start < end
-}
-
-fn overlaps_relocation_scratch(address: usize, end: usize) -> bool {
-    address < RELOCATION_SCRATCH_START + RELOCATION_SCRATCH_SIZE
-        && RELOCATION_SCRATCH_START < end
-}
-
-/// Return the fixed kernel workspace used by NWA relocation.
-///
-/// It is intentionally outside the application allocator: `home` can
-/// fragment the heap, while relocation always needs one complete sector.
-pub fn relocation_scratch() -> &'static mut [u8] {
-    unsafe {
-        core::slice::from_raw_parts_mut(
-            RELOCATION_SCRATCH_START as *mut u8,
-            RELOCATION_SCRATCH_SIZE,
-        )
-    }
-}
-
 pub fn alloc(owner: u32, size: usize, heap: bool) -> Result<usize, Error> {
     with_memory(|memory| {
         if size == 0 {
@@ -194,16 +163,6 @@ pub fn alloc(owner: u32, size: usize, heap: bool) -> Result<usize, Error> {
 
         for address in candidates {
             let candidate_end = address + capacity;
-
-            // NWA code executes directly from external Flash and uses one
-            // stable RAM window for its writable sections. Normal app
-            // allocations must never consume that window before alloc_at()
-            // reserves it for the NWA process.
-            if overlaps_nwa_runtime(address, candidate_end)
-                || overlaps_relocation_scratch(address, candidate_end)
-            {
-                continue;
-            }
 
             let overlaps = memory.allocations.iter().flatten().any(|allocation| {
                 let allocation_end = allocation.address + allocation.capacity;

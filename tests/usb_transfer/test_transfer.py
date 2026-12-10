@@ -7,6 +7,7 @@ import unittest
 from .model import (
     ACK_RECEIVED,
     APP,
+    APP_FAST,
     APP_START,
     DENIED,
     HOME_START,
@@ -17,14 +18,18 @@ from .model import (
     NWA,
     NWA_PLACE,
     FILES,
+    FILES_FAST,
+    FastBlockAssembler,
     NWA_START,
     NWA_END,
     NwaPlacementModel,
     UNSUPPORTED,
     KernelTransfer,
     MAX_PACKET,
+    TRANSFER_BLOCK,
     host_packets,
     make_header,
+    physical_packets,
     send_from_host,
 )
 
@@ -59,6 +64,42 @@ class UsbTransferTests(unittest.TestCase):
         self.assertIsNone(model.reservation)
         self.assertEqual(b"".join(chunk for _, chunk in model.writes), payload)
         self.assertEqual(model.writes[0][0], slot + 0x100)
+
+    def test_fast_nwa_keeps_kernel_placement_and_writes_the_same_payload(self):
+        payload = b"\x7fELF" + bytes(range(256)) * 300
+        model = NwaPlacementModel()
+        _, _, slot = model.place(len(payload))
+
+        statuses = model.receive_file(slot, payload, fast=True)
+
+        self.assertTrue(statuses)
+        self.assertTrue(all(status == OK for status in statuses))
+        self.assertEqual(len(statuses), len(host_packets(FILES_FAST, slot, payload, TRANSFER_BLOCK)))
+        self.assertEqual(b"".join(chunk for _, chunk in model.writes), payload)
+        self.assertEqual(model.writes[0][0], slot + 0x100)
+        self.assertIsNone(model.reservation)
+
+    def test_every_example_nwa_round_trips_through_fast_usb_framing(self):
+        root = Path(__file__).parents[2]
+        examples = sorted((root / "examples_nwa").glob("*.nwa"))
+        self.assertTrue(examples)
+
+        for path in examples:
+            with self.subTest(path=path.name):
+                payload = path.read_bytes()
+                model = NwaPlacementModel()
+                _, _, slot = model.place(len(payload))
+                statuses = model.receive_file(slot, payload, fast=True)
+                blocks = host_packets(FILES_FAST, slot, payload, TRANSFER_BLOCK)
+                assembler = FastBlockAssembler()
+                completed: list[bytes] = []
+                for block in blocks:
+                    for packet in physical_packets(block.data):
+                        completed.extend(assembler.receive(packet))
+
+                self.assertEqual(statuses, [OK] * len(blocks))
+                self.assertEqual(completed, [block.data for block in blocks])
+                self.assertEqual(b"".join(chunk for _, chunk in model.writes), payload)
 
     def test_nwa_file_cannot_use_an_unreserved_or_bootloader_address(self):
         model = NwaPlacementModel()
@@ -114,6 +155,51 @@ class UsbTransferTests(unittest.TestCase):
             payload,
         )
 
+    def test_fast_blocks_are_256_bytes_but_physical_packets_stay_at_64(self):
+        payload = demo_app()
+        blocks = host_packets(APP_FAST, APP_START, payload, TRANSFER_BLOCK)
+
+        self.assertEqual(len(blocks), 257)
+        self.assertEqual(len(blocks[0].data), TRANSFER_BLOCK)
+        self.assertEqual(len(blocks[-1].data), 9)
+        self.assertTrue(all(len(block.data) <= TRANSFER_BLOCK for block in blocks))
+        for block in blocks:
+            packets = physical_packets(block.data)
+            self.assertTrue(all(len(packet) <= MAX_PACKET for packet in packets))
+            self.assertEqual(b"".join(packets), block.data)
+        self.assertEqual(
+            b"".join(block.data[9:] if index == 0 else block.data
+                     for index, block in enumerate(blocks)),
+            payload,
+        )
+
+    def test_kernel_reassembles_every_fast_block_from_physical_packets(self):
+        expected = host_packets(APP_FAST, APP_START, demo_app(), TRANSFER_BLOCK)
+        assembler = FastBlockAssembler()
+        completed: list[bytes] = []
+
+        for block in expected:
+            for packet in physical_packets(block.data):
+                completed.extend(assembler.receive(packet))
+
+        self.assertEqual(completed, [block.data for block in expected])
+        self.assertIsNone(assembler.remaining)
+        self.assertEqual(assembler.block, b"")
+
+    def test_fast_framing_handles_a_final_full_size_usb_packet(self):
+        payload = b"\x7fELF" + bytes(307)
+        blocks = host_packets(FILES_FAST, NWA_START, payload, TRANSFER_BLOCK)
+        assembler = FastBlockAssembler()
+        completed: list[bytes] = []
+
+        for block in blocks:
+            for packet in physical_packets(block.data):
+                completed.extend(assembler.receive(packet))
+
+        self.assertEqual([len(block.data) for block in blocks], [256, 64])
+        self.assertEqual(len(physical_packets(blocks[-1].data)), 1)
+        self.assertEqual(completed, [block.data for block in blocks])
+
     def test_first_block_has_ack_then_flash_completion(self):
         flash = NorFlash()
         device = KernelTransfer(flash)
@@ -155,6 +241,26 @@ class UsbTransferTests(unittest.TestCase):
         self.assertTrue(all(phase.length == 256 for phase in program_phases))
         self.assertEqual(flash.bytes[: len(payload)], payload)
 
+    def test_complete_fast_app_transfer_uses_one_status_per_256_byte_block(self):
+        payload = demo_app()
+        flash = NorFlash()
+        statuses = send_from_host(KernelTransfer(flash), payload, fast=True)
+
+        self.assertEqual(statuses, [OK] * 257)
+        self.assertEqual(sum(phase.name == "erase" for phase in flash.trace), 1)
+        self.assertEqual(flash.bytes[: len(payload)], payload)
+
+    def test_fast_mode_reduces_browser_round_trips_without_changing_legacy_mode(self):
+        payload = demo_app()
+        legacy_blocks = host_packets(APP, APP_START, payload)
+        fast_blocks = host_packets(APP_FAST, APP_START, payload, TRANSFER_BLOCK)
+        legacy_operations = len(legacy_blocks) * 3
+        fast_operations = len(fast_blocks) * 2
+
+        self.assertEqual(len(legacy_blocks), 1025)
+        self.assertEqual(len(fast_blocks), 257)
+        self.assertLess(fast_operations, legacy_operations // 5)
+
     def test_timeout_after_ack_stops_at_first_block(self):
         device = KernelTransfer(NorFlash(), drop_completion=True)
         with self.assertRaisesRegex(RuntimeError, "completion status missing"):
@@ -171,6 +277,13 @@ class UsbTransferTests(unittest.TestCase):
     def test_invalid_app_address_is_rejected_before_flash(self):
         device = KernelTransfer(NorFlash())
         packet = make_header(APP, 0x9008_0000, 0x1_0000) + demo_app()[:55]
+        self.assertEqual(device.receive(packet), [INVALID])
+        self.assertEqual(device.flash.trace, [])
+
+    def test_fast_app_keeps_the_same_address_protection(self):
+        device = KernelTransfer(NorFlash())
+        packet = make_header(APP_FAST, HOME_START, 0x1_0000) + demo_app()[:247]
+
         self.assertEqual(device.receive(packet), [INVALID])
         self.assertEqual(device.flash.trace, [])
 
@@ -232,6 +345,21 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("USB.files", web)
         self.assertIn("requestNwaPlacement", web)
         self.assertNotIn("0x080", web)
+
+    def test_fast_protocol_is_negotiated_and_keeps_legacy_commands(self):
+        root = Path(__file__).parents[2]
+        usb = (root / "kernel/src/usb.rs").read_text()
+        web = (root / "web/usb.js").read_text()
+
+        self.assertIn("GET_TRANSFER_BLOCK: u8 = 0x05", usb)
+        self.assertIn("SEND_APP_FAST: u8 = 0x15", usb)
+        self.assertIn("SEND_FILES_FAST: u8 = 0x16", usb)
+        self.assertIn('GET_TRANSFER_BLOCK => Some(b"256")', usb)
+        self.assertIn("SEND_APP: u8 = 0x10", usb)
+        self.assertIn("SEND_FILES: u8 = 0x14", usb)
+        self.assertIn("readTransferBlockSize", web)
+        self.assertIn("return 64", web)
+        self.assertIn("transferBlockSize > maxPacketSize", web)
 
     def test_app_deletion_is_hard_bound_to_user_slot(self):
         root = Path(__file__).parents[2]

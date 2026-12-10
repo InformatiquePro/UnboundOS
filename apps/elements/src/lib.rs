@@ -7,7 +7,7 @@ mod strings;
 
 use core::fmt::{self, Write};
 use data::{ELEMENTS, Element, Family, unpack};
-use graphite_ui::{Align, Font, Icon, Ui, color::*};
+use graphite_ui::{Align, CellGrid, Font, GridCell, Icon, Shape, Ui, color::*};
 use librecalc_abi::Key;
 
 librecalc_abi::app!(
@@ -51,7 +51,7 @@ struct State {
     details: bool,
 }
 
-fn family_color(family: Family) -> u16 {
+const fn family_color(family: Family) -> u16 {
     match family {
         Family::NonMetal => EMERALD_600,
         Family::NobleGas => VIOLET_500,
@@ -65,6 +65,62 @@ fn family_color(family: Family) -> u16 {
         Family::Actinide => NEUTRAL_500,
     }
 }
+
+const TABLE_CELL_WIDTH: i16 = 16;
+const TABLE_CELL_HEIGHT: i16 = 18;
+const TABLE_CELL_GAP: i16 = 1;
+const TABLE_WIDTH: i16 = 18 * TABLE_CELL_WIDTH + 17 * TABLE_CELL_GAP;
+const TABLE_HEIGHT: i16 = 9 * TABLE_CELL_HEIGHT + 8 * TABLE_CELL_GAP;
+const EMPTY_CELL: GridCell = GridCell {
+    row: 0,
+    column: 0,
+    background: 0,
+    text: NEUTRAL_400,
+    label: [0; 4],
+    filled: false,
+};
+
+const fn table_cells() -> [GridCell; ELEMENTS.len() + 2] {
+    let mut cells = [EMPTY_CELL; ELEMENTS.len() + 2];
+    let mut index = 0;
+    while index < ELEMENTS.len() {
+        let element = ELEMENTS[index];
+        cells[index] = GridCell {
+            row: element.row,
+            column: element.col,
+            background: family_color(element.family),
+            text: WHITE,
+            label: element.symbol,
+            filled: true,
+        };
+        index += 1;
+    }
+    cells[ELEMENTS.len()] = GridCell {
+        row: 5,
+        column: 2,
+        label: [b'*', 0, 0, 0],
+        ..EMPTY_CELL
+    };
+    cells[ELEMENTS.len() + 1] = GridCell {
+        row: 6,
+        column: 2,
+        label: [b'*', 0, 0, 0],
+        ..EMPTY_CELL
+    };
+    cells
+}
+
+static TABLE_CELLS: [GridCell; ELEMENTS.len() + 2] = table_cells();
+static TABLE_GRID: CellGrid = CellGrid {
+    cells: &TABLE_CELLS,
+    cell_width: TABLE_CELL_WIDTH,
+    cell_height: TABLE_CELL_HEIGHT,
+    gap: TABLE_CELL_GAP,
+    radius: 2,
+    font: Font::Small,
+    selected_background: WHITE,
+    selected_text: BLACK,
+};
 
 fn find_by_pos(row: u8, col: u8) -> Option<usize> {
     ELEMENTS
@@ -176,46 +232,14 @@ fn render_table(ui: &mut Ui, state: &mut State) {
     ui.status_bar(header.as_str());
 
     ui.column().grow(1).padding(4, 2).gap(1).show(|ui| {
-        for r in 0..9u8 {
-            ui.row().gap(1).show(|ui| {
-                for c in 0..18u8 {
-                    if let Some(idx) = find_by_pos(r, c) {
-                        let item = &ELEMENTS[idx];
-                        let is_sel = idx == state.selected;
-                        let bg = if is_sel {
-                            WHITE
-                        } else {
-                            family_color(item.family)
-                        };
-                        let fg = if is_sel { BLACK } else { WHITE };
-                        ui.column()
-                            .width(16)
-                            .height(18)
-                            .background(bg)
-                            .radius(2)
-                            .align(Align::Center)
-                            .show(|ui| {
-                                ui.text(unpack(&item.symbol)).color(fg).font(Font::Small);
-                            });
-                    } else {
-                        let placeholder = if (r == 5 || r == 6) && c == 2 {
-                            "*"
-                        } else {
-                            ""
-                        };
-                        ui.column()
-                            .width(16)
-                            .height(18)
-                            .align(Align::Center)
-                            .show(|ui| {
-                                if !placeholder.is_empty() {
-                                    ui.text(placeholder).color(NEUTRAL_400).font(Font::Small);
-                                }
-                            });
-                    }
-                }
-            });
-        }
+        // The records and the compact cell list both stay in external Flash.
+        // Graphite emits one command for the whole grid instead of allocating
+        // and duplicating hundreds of widgets or drawing commands in RAM.
+        ui.shape(
+            TABLE_WIDTH,
+            TABLE_HEIGHT,
+            Shape::CellGrid(&TABLE_GRID, state.selected),
+        );
 
         ui.row()
             .padding(2, 1)

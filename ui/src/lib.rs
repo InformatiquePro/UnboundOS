@@ -263,6 +263,30 @@ pub struct Command {
     pub shape: Shape,
 }
 
+/// One fixed cell in a compact grid rendered directly from Flash.
+#[derive(Clone, Copy, PartialEq)]
+pub struct GridCell {
+    pub row: u8,
+    pub column: u8,
+    pub background: u16,
+    pub text: u16,
+    pub label: [u8; 4],
+    pub filled: bool,
+}
+
+/// Layout and colors shared by every frame of a fixed cell grid.
+#[derive(PartialEq)]
+pub struct CellGrid {
+    pub cells: &'static [GridCell],
+    pub cell_width: i16,
+    pub cell_height: i16,
+    pub gap: i16,
+    pub radius: u16,
+    pub font: Font,
+    pub selected_background: u16,
+    pub selected_text: u16,
+}
+
 #[derive(Clone, PartialEq)]
 pub enum Shape {
     Fill { radius: u16, alpha: u8 },
@@ -270,6 +294,12 @@ pub enum Shape {
     Text(String, Font),
     Icon(Icon),
     Image(&'static [u8], u16), // (données RGB565 little-endian, rayon des coins)
+    /// A fixed grid whose cells stay in Flash instead of becoming one command each.
+    ///
+    /// New variants must stay at the end: native apps pass `Shape` values to
+    /// the shared Graphite library, so changing an existing discriminant
+    /// breaks already-installed binaries.
+    CellGrid(&'static CellGrid, usize),
 }
 
 library! {
@@ -306,6 +336,38 @@ library! {
                     let mut pen = i32::from(rect.x);
                     for character in text.chars() {
                         pen += canvas.glyph(font, glyph(font, character), pen, rect.y.into(), color);
+                    }
+                }
+                Shape::CellGrid(grid, selected) => {
+                    let font = &FONTS[grid.font as usize];
+                    for (index, cell) in grid.cells.iter().enumerate() {
+                        let cell_rect = Rect {
+                            x: rect.x + i16::from(cell.column) * (grid.cell_width + grid.gap),
+                            y: rect.y + i16::from(cell.row) * (grid.cell_height + grid.gap),
+                            width: grid.cell_width,
+                            height: grid.cell_height,
+                        };
+                        let (background, text) = if index == selected {
+                            (grid.selected_background, grid.selected_text)
+                        } else {
+                            (cell.background, cell.text)
+                        };
+                        if cell.filled || index == selected {
+                            for y in cell_rect.y.max(top)..(cell_rect.y + cell_rect.height).min(bottom) {
+                                for x in cell_rect.x..cell_rect.x + cell_rect.width {
+                                    let (x, y) = (i32::from(x), i32::from(y));
+                                    let cover = coverage(cell_rect, grid.radius, x, y);
+                                    canvas.blend(x, y, background, 255 * cover / 16);
+                                }
+                            }
+                        }
+                        let length = cell.label.iter().position(|&byte| byte == 0).unwrap_or(cell.label.len());
+                        let label = core::str::from_utf8(&cell.label[..length]).unwrap_or("");
+                        let width: i16 = label.chars().map(|character| i16::from(glyph(font, character).advance)).sum();
+                        let mut pen = i32::from(cell_rect.x + (cell_rect.width - width) / 2);
+                        for character in label.chars() {
+                            pen += canvas.glyph(font, glyph(font, character), pen, cell_rect.y.into(), text);
+                        }
                     }
                 }
                 Shape::Icon(icon) => draw_icon(&mut canvas, icon, rect, color),

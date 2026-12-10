@@ -234,7 +234,10 @@ pub(super) fn relocate(address: u32, bytes: &[u8]) -> Result<(), Error> {
     let (targets, target_count) =
         collect_relocation_sectors(bytes, shoff, shentsize, shnum, payload_address)?;
     if target_count == 0 { return Ok(()); }
-    let buffer = crate::memory::relocation_scratch();
+    let buffer_address = crate::process::alloc(0, FLASH_SECTOR_SIZE, true)?;
+    let buffer = unsafe {
+        core::slice::from_raw_parts_mut(buffer_address as *mut u8, FLASH_SECTOR_SIZE)
+    };
     let mut remaining = [false; MAX_RELOCATION_SECTORS];
     remaining[..target_count].fill(true);
     let result = (|| {
@@ -261,5 +264,6 @@ pub(super) fn relocate(address: u32, bytes: &[u8]) -> Result<(), Error> {
         }
         Ok(())
     })();
+    let _ = crate::memory::free(0, buffer_address);
     result
 }

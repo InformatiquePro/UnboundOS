@@ -448,8 +448,8 @@ class NwaExamplesTests(unittest.TestCase):
     def test_kernel_rebuilds_nor_sectors_before_programming_relocations(self):
         source = kernel_driver_source()
         self.assertIn("const FLASH_SECTOR_SIZE: usize = 0x1_0000;", source)
-        self.assertIn("crate::memory::relocation_scratch()", source)
-        self.assertNotIn("memory::alloc(0, FLASH_SECTOR_SIZE, true)", source)
+        self.assertIn("crate::process::alloc(0, FLASH_SECTOR_SIZE, true)?", source)
+        self.assertIn("crate::memory::free(0, buffer_address)", source)
         self.assertIn("fn stage_sector(", source)
         self.assertIn("fn apply_sector_relocations(", source)
         self.assertIn("const MAX_SECTIONS: usize = 512;", source)
@@ -516,19 +516,21 @@ class NwaSourceContractTests(unittest.TestCase):
         process = (ROOT / "kernel/src/process.rs").read_text()
         memory = (ROOT / "kernel/src/memory.rs").read_text()
         self.assertIn("NWA_RAM_BASE: u32 = 0x2402_7000", source)
-        self.assertIn("crate::memory::alloc_at(", process)
+        self.assertIn("memory::alloc_at(", process)
         self.assertIn("crate::nwa::runtime_base() as usize", process)
-        self.assertIn("overlaps_nwa_runtime", memory)
-        self.assertIn("crate::nwa::runtime_base()", memory)
+        self.assertNotIn("overlaps_nwa_runtime", memory)
+        self.assertNotIn("overlaps_relocation_scratch", memory)
+        self.assertIn("for id in 1..=MAX_PROCESSES as u32", process)
+        self.assertLess(process.index("discard(processes, id)"), process.index("memory::alloc_at("))
         self.assertIn("prepare_runtime", source)
         self.assertIn("relocate(address", source)
         self.assertIn("let area_size = if nwa.is_some() { PAGE_SIZE } else { AREA };", process)
 
     def test_nwa_heap_has_mpu_pages_for_the_complete_runtime_window(self):
         process = (ROOT / "kernel/src/process.rs").read_text()
-        self.assertIn("let runtime_bytes = crate::nwa::runtime_capacity() as usize;", process)
-        self.assertIn("runtime_bytes,", process)
-        self.assertIn("process.nwa_heap = crate::nwa::runtime_base() + initial_bytes as u32;", process)
+        self.assertIn("crate::nwa::runtime_capacity() as usize", process)
+        self.assertIn("nwa_heap: initial_bytes.map_or", process)
+        self.assertIn("crate::nwa::runtime_base() + bytes as u32", process)
 
     def test_nwa_exit_wipes_runtime_before_releasing_its_pages(self):
         process = (ROOT / "kernel/src/process.rs").read_text()

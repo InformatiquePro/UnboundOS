@@ -132,11 +132,11 @@ class NwaDriverBench(unittest.TestCase):
 
     def test_each_relocated_sector_is_rebuilt_once_after_erase(self):
         relocation_source = (DRIVER / "relocation.rs").read_text()
-        self.assertIn("crate::memory::relocation_scratch()", relocation_source)
-        self.assertNotIn("memory::alloc(0, FLASH_SECTOR_SIZE, true)", relocation_source)
+        self.assertIn("crate::process::alloc(0, FLASH_SECTOR_SIZE, true)?", relocation_source)
+        self.assertIn("crate::memory::free(0, buffer_address)", relocation_source)
         memory_source = (ROOT / "kernel/src/memory.rs").read_text()
-        self.assertIn("RELOCATION_SCRATCH_START", memory_source)
-        self.assertIn("overlaps_relocation_scratch", memory_source)
+        self.assertNotIn("RELOCATION_SCRATCH_START", memory_source)
+        self.assertNotIn("overlaps_relocation_scratch", memory_source)
         self.assertIn("fn stage_sector(", relocation_source)
         self.assertIn("fn apply_sector_relocations(", relocation_source)
         self.assertIn("flash_update::erase_sector(sector_address)", relocation_source)
@@ -180,8 +180,8 @@ class NwaDriverBench(unittest.TestCase):
                 self.assertTrue(ready, path.name)
                 remaining -= ready
 
-    def test_fixed_relocation_workspace_does_not_starve_normal_app_stacks(self):
-        """Replay home -> app while the NWA runtime remains reserved.
+    def test_nwa_window_is_available_to_normal_app_stacks(self):
+        """Replay home -> app with no permanent NWA RAM reservation.
 
         The previous workspace location consumed all app-visible DTCM.  The
         second launch then had only seven contiguous ITCM pages left for its
@@ -194,7 +194,6 @@ class NwaDriverBench(unittest.TestCase):
             (0x3000_0000, 0x3000_8000),
             (0x0000_8000, 0x0001_0000),
         ]
-        reserved = (0x2402_7000, 0x2405_0000)
         allocations: list[tuple[int, int]] = []
 
         def alloc(size: int) -> tuple[int, int]:
@@ -203,8 +202,6 @@ class NwaDriverBench(unittest.TestCase):
             for start, end in regions:
                 for address in range(start, end - capacity + 1, page):
                     candidate = (address, address + capacity)
-                    if candidate[0] < reserved[1] and reserved[0] < candidate[1]:
-                        continue
                     if any(
                         candidate[0] < existing_end and existing_start < candidate[1]
                         for existing_start, existing_end in allocations
@@ -224,14 +221,15 @@ class NwaDriverBench(unittest.TestCase):
 
         self.assertEqual(home_area[0], 0x2400_0000)
         self.assertEqual(child_area[0], 0x2400_0000)
-        self.assertGreaterEqual(home_stack[0], 0x2001_0000)
-        self.assertGreaterEqual(child_stack[0], 0x3000_0000)
+        self.assertEqual(home_stack[0], 0x2402_7000)
+        self.assertGreaterEqual(child_stack[0], 0x2402_7000)
+        self.assertLessEqual(child_stack[1], 0x2405_0000)
         self.assertNotEqual(saved_globals, child_stack)
 
         memory_source = (ROOT / "kernel/src/memory.rs").read_text()
-        self.assertIn("RELOCATION_SCRATCH_START: usize = 0x2402_7000", memory_source)
         self.assertIn("DTCM.start as usize + 0x1_0000..DTCM.end", memory_source)
-        self.assertNotIn("if overlaps_relocation_scratch(address, end) {", memory_source)
+        self.assertNotIn("overlaps_nwa_runtime", memory_source)
+        self.assertNotIn("overlaps_relocation_scratch", memory_source)
 
     def test_relocations_that_need_zero_to_one_are_rebuilt_after_erase(self):
         """NOR cannot patch a raw zero word into a relocated RAM address."""
