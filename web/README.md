@@ -1,7 +1,9 @@
 # Gestionnaire USB UnboundOS
 
 Cette page statique utilise WebUSB. Servez-la en HTTPS, ou depuis `localhost`,
-avec Chrome ou Chromium.
+avec Chrome ou Chromium.  
+
+Thème inspiré du site d'Omarchy.  
 
 ## Formats
 

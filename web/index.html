@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="tokyo-night">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,24 +9,55 @@
     <script type="module" src="usb.js"></script>
   </head>
   <body>
+    <canvas id="pixel-trail" aria-hidden="true"></canvas>
+
+    <div class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <span class="status-dot"></span>
+          <span>UNBOUNDED // N0120</span>
+          <span class="sep">/</span>
+          <span class="muted">ABI 1.1+</span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" id="theme-cycle" class="theme-btn" title="Raccourci : touche T">
+            Thème : <span id="theme-name">Tokyo Night</span> <kbd>T</kbd>
+          </button>
+          <button type="button" id="pixel-toggle" class="theme-btn" title="Activer/désactiver les pixels">
+            Pixels : <span id="pixel-state">ON</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <main class="shell">
       <header class="hero">
-        <div>
-          <p class="eyebrow">UNBOUNDED / N0120</p>
+        <div class="hero-copy">
+          <p class="eyebrow">00 // SYSTÈME & FLASH</p>
           <h1>USB manager</h1>
-        <p class="intro">Installez des apps UnboundOS ou des applications NumWorks NWA.</p>
+          <p class="intro">Installez des applications natives UnboundOS ou des binaires NumWorks NWA directement en mémoire Flash.</p>
         </div>
-        <button id="connect" class="button primary">Connecter la calculatrice</button>
+        <div class="hero-actions">
+          <button id="connect" class="button primary">Connecter la calculatrice</button>
+        </div>
       </header>
 
-      <section id="notice" class="notice" role="status">Connectez une calculatrice pour commencer.</section>
-      <section class="progress-panel" aria-live="polite" aria-label="Progression du transfert">
-        <div class="progress-meta"><span id="progress-label">Aucun transfert</span><strong id="progress-percent">0 %</strong></div>
-        <progress id="progress" max="100" value="0">0 %</progress>
+      <section class="status-bar" aria-label="État et progression">
+        <div id="notice" class="notice" role="status">Connectez une calculatrice pour commencer.</div>
+        <div class="progress-panel" aria-live="polite" aria-label="Progression du transfert">
+          <div class="progress-meta">
+            <span id="progress-label">Aucun transfert</span>
+            <strong id="progress-percent">0 %</strong>
+          </div>
+          <progress id="progress" max="100" value="0">0 %</progress>
+        </div>
       </section>
 
       <section class="grid info-grid" aria-labelledby="device-title">
-        <div class="section-heading"><p class="eyebrow">01 / appareil</p><h2 id="device-title">Informations</h2></div>
+        <div class="section-heading">
+          <p class="eyebrow">01 // APPAREIL</p>
+          <h2 id="device-title">Informations</h2>
+        </div>
         <dl class="facts">
           <div><dt>Version</dt><dd id="version">—</dd></div>
           <div><dt>Système</dt><dd id="os">—</dd></div>
@@ -37,40 +68,187 @@
 
       <section class="grid action-grid" aria-label="Actions USB">
         <article class="card">
-          <p class="eyebrow">02 / logiciel</p>
+          <div class="card-head">
+            <p class="eyebrow">02 // LOGICIEL NATIF</p>
+            <span class="tag">.BIN / LCAP</span>
+          </div>
           <h2>Envoyer une app</h2>
           <p class="muted">Fichier compilé UnboundOS, avec en-tête <code>LCAP</code>. Taille attendue : 64 KiB. L’emplacement réservé protège <code>home</code>.</p>
           <label class="field">Adresse flash
             <input id="app-address" value="0x90200000" inputmode="text" spellcheck="false">
           </label>
-          <label class="file-picker">Choisir un fichier<input id="app-file" type="file" accept=".bin,application/octet-stream"></label>
-          <button id="send-app" class="button" disabled>Envoyer l’app</button>
+          <div class="card-footer">
+            <label class="file-picker">
+              <span class="file-label">Choisir un fichier</span>
+              <input id="app-file" type="file" accept=".bin,application/octet-stream">
+            </label>
+            <button id="send-app" class="button primary" disabled>Envoyer l’app</button>
+          </div>
         </article>
 
         <article class="card">
-          <p class="eyebrow">04 / scripts</p>
+          <div class="card-head">
+            <p class="eyebrow">03 // APPLICATIONS NWA</p>
+            <span class="tag">.NWA / FLASH</span>
+          </div>
+          <h2>Installer une app NumWorks</h2>
+          <p class="muted">Choisissez directement un fichier <code>.nwa</code>. Le kernel réserve un emplacement, puis le navigateur écrit en Flash externe sans copie en RAM. Le bootloader et son DFU ne sont jamais touchés.</p>
+          <div class="card-footer">
+            <label class="file-picker">
+              <span class="file-label">Choisir une application</span>
+              <input id="nwa-file" type="file" accept=".nwa,application/octet-stream">
+            </label>
+            <button id="send-nwa" class="button primary" disabled>Installer l’app NWA</button>
+          </div>
+        </article>
+
+        <article class="card wide">
+          <div class="card-head">
+            <p class="eyebrow">04 // SCRIPTS</p>
+            <span class="tag">.PY / EXPERIMENTAL</span>
+          </div>
           <h2>Envoyer un script</h2>
           <p class="muted">Les fichiers <code>.py</code> sont prêts pour Python. Le firmware actuel répondra « non supporté ».</p>
-          <label class="file-picker">Choisir un script<input id="script-file" type="file" accept=".py,text/x-python,text/plain"></label>
-          <button id="send-script" class="button" disabled>Envoyer le script</button>
+          <div class="card-footer inline-footer">
+            <label class="file-picker">
+              <span class="file-label">Choisir un script</span>
+              <input id="script-file" type="file" accept=".py,text/x-python,text/plain">
+            </label>
+            <button id="send-script" class="button" disabled>Envoyer le script</button>
+          </div>
         </article>
-
-        <article class="card">
-          <p class="eyebrow">03 / applications NWA</p>
-          <h2>Installer une app NumWorks</h2>
-          <p class="muted">Choisissez directement un fichier <code>.nwa</code>. Le kernel réserve d’abord un emplacement, puis le navigateur écrit le fichier directement en Flash externe, sans le copier en RAM. Le bootloader et son DFU ne sont jamais touchés.</p>
-          <label class="file-picker">Choisir une application<input id="nwa-file" type="file" accept=".nwa,application/octet-stream"></label>
-          <button id="send-nwa" class="button" disabled>Installer l’app NWA</button>
-        </article>
-
       </section>
 
       <section class="log-panel" aria-labelledby="log-title">
-        <div class="section-heading"><p class="eyebrow">journal</p><h2 id="log-title">Activité</h2></div>
+        <div class="section-heading">
+          <p class="eyebrow">05 // JOURNAL</p>
+          <h2 id="log-title">Activité</h2>
+        </div>
         <pre id="log" aria-live="polite">En attente d’une connexion…</pre>
-
       </section>
     </main>
-    <p>Site hébergé sur les workers de Cloudflare. Site fait avec l'aide de l'ia. Version-2.1 (uniquement UnboundOS ABI 1.1 minimum)</p>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <span>Hébergé sur Cloudflare Workers · Fait avec l'aide de l'IA</span>
+        <span>Version 3 (UnboundOS ABI 1.1 minimum)</span>
+        <span>UnboundOS est Open source et son code source est sur Github.</span>
+        <span>Theme inspiré du site d'Omarchy</span>
+        <span>Charles-Elie 2026</span>
+      </div>
+    </footer>
+
+    <script>
+      // 1. Sélecteur de thèmes façon Omarchy (touche T ou clic)
+      const THEMES = [
+        { id: "tokyo-night", name: "Tokyo Night" },
+        { id: "gruvbox", name: "Gruvbox" },
+        { id: "catppuccin", name: "Catppuccin" },
+        { id: "paper", name: "Ink on Paper" }
+      ];
+      let themeIdx = 0;
+      const themeBtn = document.getElementById("theme-cycle");
+      const themeNameEl = document.getElementById("theme-name");
+
+      function applyTheme(idx) {
+        themeIdx = idx % THEMES.length;
+        const t = THEMES[themeIdx];
+        document.documentElement.setAttribute("data-theme", t.id);
+        themeNameEl.textContent = t.name;
+      }
+
+      themeBtn.addEventListener("click", () => applyTheme(themeIdx + 1));
+      window.addEventListener("keydown", (e) => {
+        if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+        if (e.key.toLowerCase() === "t") applyTheme(themeIdx + 1);
+      });
+
+      // 2. Affichage du nom de fichier sélectionné (visuel uniquement, ne touche pas usb.js)
+      document.querySelectorAll('.file-picker input[type="file"]').forEach((input) => {
+        const label = input.parentElement.querySelector(".file-label");
+        const defaultText = label.textContent;
+        input.addEventListener("change", () => {
+          label.textContent = input.files?.[0]?.name || defaultText;
+        });
+      });
+
+      // 3. Traînée de pixels façon écran LCD / 8-bit qui suit la souris
+      const canvas = document.getElementById("pixel-trail");
+      const ctx = canvas.getContext("2d");
+      const pixelToggle = document.getElementById("pixel-toggle");
+      const pixelStateEl = document.getElementById("pixel-state");
+      let pixelsEnabled = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      pixelStateEl.textContent = pixelsEnabled ? "ON" : "OFF";
+
+      pixelToggle.addEventListener("click", () => {
+        pixelsEnabled = !pixelsEnabled;
+        pixelStateEl.textContent = pixelsEnabled ? "ON" : "OFF";
+        if (!pixelsEnabled) {
+          particles.length = 0;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      });
+
+      let width, height;
+      const GRID = 10; // Taille d'un pixel sur la grille
+      const particles = [];
+
+      function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      let lastGridX = -1;
+      let lastGridY = -1;
+
+      function spawnPixel(x, y, burst = false) {
+        if (!pixelsEnabled) return;
+        const gx = Math.floor(x / GRID) * GRID;
+        const gy = Math.floor(y / GRID) * GRID;
+        if (!burst && gx === lastGridX && gy === lastGridY) return;
+        lastGridX = gx;
+        lastGridY = gy;
+
+        const count = burst ? 10 : 1;
+        for (let i = 0; i < count; i++) {
+          const offsetX = burst ? (Math.floor(Math.random() * 5) - 2) * GRID : 0;
+          const offsetY = burst ? (Math.floor(Math.random() * 5) - 2) * GRID : 0;
+          particles.push({
+            x: gx + offsetX,
+            y: gy + offsetY,
+            life: 1,
+            decay: burst ? 0.03 + Math.random() * 0.03 : 0.045,
+            vy: burst ? (Math.random() - 0.5) * 0.6 : 0
+          });
+        }
+      }
+
+      window.addEventListener("pointermove", (e) => spawnPixel(e.clientX, e.clientY, false));
+      window.addEventListener("pointerdown", (e) => spawnPixel(e.clientX, e.clientY, true));
+
+      function renderPixels() {
+        ctx.clearRect(0, 0, width, height);
+        if (pixelsEnabled && particles.length > 0) {
+          const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+          for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.life -= p.decay;
+            p.y += p.vy;
+            if (p.life <= 0) {
+              particles.splice(i, 1);
+              continue;
+            }
+            ctx.globalAlpha = p.life * 0.55;
+            ctx.fillStyle = accent;
+            ctx.fillRect(p.x, Math.floor(p.y / GRID) * GRID, GRID - 2, GRID - 2);
+          }
+          ctx.globalAlpha = 1;
+        }
+        requestAnimationFrame(renderPixels);
+      }
+      renderPixels();
+    </script>
   </body>
 </html>
