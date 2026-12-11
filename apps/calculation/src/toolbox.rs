@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+/// Text inserted by each toolbox entry and the number of cursor steps back afterwards.
+/// Translated labels live in `languages/*.json` in the same order.
+pub const SNIPPETS: [&[(&str, usize)]; 6] = [
+    &[
+        ("deriv(,x)", 3),
+        ("deriv(,x,)", 4),
+        ("int(,x,,)", 5),
+        ("sum(,n,,)", 5),
+        ("prod(,n,,)", 5),
+        ("derivn(,x,)", 4),
+        ("tangent(,x,)", 4),
+    ],
+    &[
+        ("abs()", 1),
+        ("arg()", 1),
+        ("Re()", 1),
+        ("Im()", 1),
+        ("conj()", 1),
+        ("polar()", 1),
+        ("rect()", 1),
+    ],
+    &[
+        ("gcd(,)", 2),
+        ("lcm(,)", 2),
+        ("comb(,)", 2),
+        ("perm(,)", 2),
+        ("!", 0),
+        ("floor()", 1),
+        ("ceil()", 1),
+    ],
+    &[
+        ("logb(,)", 2),
+        ("root(,)", 2),
+        ("sinh()", 1),
+        ("cosh()", 1),
+        ("tanh()", 1),
+        ("abs()", 1),
+    ],
+    &[
+        ("simplify()", 1),
+        ("expand()", 1),
+        ("factor()", 1),
+        ("solve(,x)", 3),
+        ("int(,x)", 3),
+        ("taylor(,x,)", 4),
+        ("solve(,,x,y)", 6),
+        ("rationalize()", 1),
+        ("numerator()", 1),
+        ("denominator()", 1),
+    ],
+    &[
+        ("[[,],[,]]", 7),
+        ("[[,,],[,,],[,,]]", 14),
+        ("[,,]", 3),
+        ("det()", 1),
+        ("inv()", 1),
+        ("transpose()", 1),
+        ("dot(,)", 2),
+        ("cross(,)", 2),
+        ("trace()", 1),
+        ("adj()", 1),
+    ],
+];

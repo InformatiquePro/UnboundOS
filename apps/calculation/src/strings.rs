@@ -7,9 +7,9 @@ const _: () = {
     let mut language = 0;
     while language < TABLE.len() {
         let mut category = 0;
-        while category < crate::TOOLBOX_SNIPPETS.len() {
+        while category < crate::toolbox::SNIPPETS.len() {
             let labels = TABLE[language].toolbox_items[category].len();
-            assert!(labels == crate::TOOLBOX_SNIPPETS[category].len());
+            assert!(labels == crate::toolbox::SNIPPETS[category].len());
             category += 1;
         }
         language += 1;

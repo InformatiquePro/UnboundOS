@@ -82,7 +82,7 @@ The UnboundOS Project is not affiliated with, or endorsed by NumWorks SAS.
 
 ## Exam
 
-UnboundOS is not intended for use during examinations and therefore does not comply with circular 2015-178.  
+UnboundOS is not intended for use during examinations and therefore does not comply with the French circular 2015-178.  
 We are not responsible for any fraudulent use of UnboundOS.  
   
 
