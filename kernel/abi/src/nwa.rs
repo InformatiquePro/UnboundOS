@@ -37,7 +37,11 @@ impl NwaInfo {
     };
 
     pub fn name(&self) -> &str {
-        let length = self.name.iter().position(|&byte| byte == 0).unwrap_or(self.name.len());
+        let length = self
+            .name
+            .iter()
+            .position(|&byte| byte == 0)
+            .unwrap_or(self.name.len());
         core::str::from_utf8(&self.name[..length]).unwrap_or("NWA")
     }
 }

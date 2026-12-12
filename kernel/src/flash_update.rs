@@ -104,10 +104,7 @@ pub fn program(address: u32, data: &[u8]) -> Result<(), Error> {
         save_controller(&mut saved)?;
         // See erase_sector(): this helper must not capture the Controller or
         // cause a memcpy after the XIP mapping has been disabled.
-        let result = program_page(
-            current - EXTERNAL_FLASH_START,
-            &page[..length],
-        );
+        let result = program_page(current - EXTERNAL_FLASH_START, &page[..length]);
         let restored = restore_controller(&saved);
         if let Err(error) = result {
             let _ = restored;

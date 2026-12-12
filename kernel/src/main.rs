@@ -23,6 +23,7 @@ mod settings;
 mod storage;
 mod svc;
 mod theme;
+mod theme_script;
 mod usb;
 
 #[used]

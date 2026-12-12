@@ -169,8 +169,16 @@ async function sendNwa() {
 async function sendTheme() {
   const file = selectedFile("theme-file"); if (!file) throw new Error("Choisissez un fichier .theme.");
   const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); const view = new DataView(data);
-  if (bytes.length < 128 || new TextDecoder().decode(bytes.slice(0, 4)) !== "LCTH" || view.getUint16(4, true) !== 1 || view.getUint16(6, true) !== 128 || view.getUint32(8, true) !== bytes.length) throw new Error("Le bundle .theme est invalide ou utilise une version non supportée.");
-  if (data.byteLength > 0x10000) throw new Error("Ce thème dépasse la limite de 64 KiB du format LCTH v1.");
+  const version = bytes.length >= 6 ? view.getUint16(4, true) : 0;
+  const validHeader = bytes.length >= 128 && new TextDecoder().decode(bytes.slice(0, 4)) === "LCTH" && (version === 1 || version === 2) && view.getUint16(6, true) === 128 && view.getUint32(8, true) === bytes.length && view.getUint16(22, true) === 0;
+  if (!validHeader) throw new Error("Le bundle .theme est invalide ou utilise une version non supportée.");
+  if (version === 2) {
+    const scriptOffset = view.getUint32(112, true); const scriptLength = view.getUint32(116, true);
+    const hooks = [view.getUint16(120, true), view.getUint16(122, true), view.getUint16(124, true)];
+    const validScript = view.getUint8(126) === 1 && view.getUint8(127) === 0 && ((scriptLength === 0 && scriptOffset === 0 && hooks.every((hook) => hook === 0xffff)) || (scriptLength > 0 && scriptOffset % 4 === 0 && scriptOffset >= 128 && scriptOffset + scriptLength <= bytes.length && hooks.some((hook) => hook !== 0xffff)));
+    if (!validScript) throw new Error("Le script Rust intégré au thème est invalide.");
+  }
+  if (data.byteLength > 0x10000) throw new Error("Ce thème dépasse la limite de 64 KiB du format LCTH.");
   if (confirmWrite("Installer ce thème ?")) {
     const address = await requestThemePlacement(data.byteLength);
     await sendPayload(USB.theme, address, data, "Thème");

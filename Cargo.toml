@@ -22,6 +22,7 @@ members = [
     "math/library",
     "ui",
     "ui/library",
+    "themes/sdk",
 ]
 resolver = "3"
 

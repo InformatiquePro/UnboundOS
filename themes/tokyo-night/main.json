@@ -1,18 +1,18 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "tokyo-night",
   "name": "Tokyo Night",
   "author": "UnboundOS",
   "colors": {
-    "background": "#16161e",
-    "surface": "#1a1b26",
+    "background": "#1a1b26",
+    "surface": "#24283b",
     "track": "#292e42",
-    "text": "#c0caf5",
-    "secondary": "#787c99",
+    "text": "#a9b1d6",
+    "secondary": "#565f89",
     "accent": "#7aa2f7",
     "focus": "#7aa2f7",
-    "ring": "#bb9af7",
-    "focus_text": "#ffffff"
+    "ring": "#ad8ee6",
+    "focus_text": "#c0caf5"
   },
   "icons": {
     "Calcul": "icons/calculation.png",
@@ -23,12 +23,9 @@
     "Paramètres": "icons/settings.png",
     "Suites": "icons/sequences.png"
   },
-  "effect": {
-    "type": "pixel_sparkle",
-    "trigger": "focus_and_activate",
-    "color": "#bb9af7",
-    "count": 6,
-    "duration_ms": 420,
-    "radius": 18
+  "scripts": {
+    "on_load": "scripts/on_load.rs",
+    "on_frame": "scripts/on_frame.rs",
+    "on_click": "scripts/on_click.rs"
   }
 }

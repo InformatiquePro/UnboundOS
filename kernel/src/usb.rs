@@ -193,7 +193,7 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
         match request {
             GET_VER => Some(env!("CARGO_PKG_VERSION").as_bytes()),
             GET_OS => Some(b"UnboundOS"),
-            GET_ABI => Some(b"1.2-Unbound"),
+            GET_ABI => Some(b"1.3-Unbound"),
             GET_HARDWARE => Some(b"Numworks N0120"),
             GET_TRANSFER_BLOCK => Some(b"256"),
             _ => None,
@@ -520,7 +520,10 @@ fn process_packet(packet: &Packet) {
                 Some(SEND_THEME) => {
                     data.len() >= 8
                         && &data[..4] == b"LCTH"
-                        && u16::from_le_bytes(data[4..6].try_into().unwrap()) == 1
+                        && matches!(
+                            u16::from_le_bytes(data[4..6].try_into().unwrap()),
+                            1 | 2
+                        )
                         && u16::from_le_bytes(data[6..8].try_into().unwrap()) == 128
                 }
                 _ => false,

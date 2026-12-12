@@ -1,0 +1,9 @@
+[package]
+name = "unbound-theme"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+librecalc-abi = { path = "../../kernel/abi" }

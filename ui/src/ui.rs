@@ -2,7 +2,8 @@
 use crate::{Command, Font, Icon, Shape, character, color::*, draw, text_size};
 use alloc::{string::String, vec::Vec};
 use librecalc_abi::{
-    AppHeader, Error, Key, Lang, Rect, SCREEN_COPY, ThemeEffect, ThemePalette, setting,
+    AppHeader, Error, Key, Lang, Rect, SCREEN_COPY, ThemeEffect, ThemePalette, ThemeScriptContext,
+    ThemeScriptInfo, setting, theme_event, theme_primitive,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -129,6 +130,10 @@ pub struct Ui {
     effect_focus: usize,
     effect_started: u64,
     effect_rect: Rect,
+    script: ThemeScriptInfo,
+    script_context: ThemeScriptContext,
+    script_loaded: bool,
+    script_previous_ms: u32,
 }
 
 pub struct Response {
@@ -324,6 +329,7 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             ui.arrange(overlay, rect);
         }
         ui.elements.clear();
+        let mut focus_rect = Rect::default();
         if let Some((rect, radius, clip)) = ui.focused.take() {
             let Theme {
                 focus,
@@ -335,6 +341,7 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
             let rect = ui
                 .highlight
                 .at(ui.focus as i32, rect, ui.now, 150, &mut ui.animating);
+            focus_rect = rect;
             let shape = Shape::Fill {
                 radius,
                 alpha: focus_alpha,
@@ -368,6 +375,7 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
                 draw_theme_effect(&mut ui, effect[0], clip);
             }
         }
+        draw_theme_script(&mut ui, keys, focus_rect);
 
         let (focus, range) = match (ui.modal.take(), ui.behind) {
             (Some(range), None) => {
@@ -404,6 +412,164 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         core::mem::swap(&mut previous, &mut ui.commands);
 
         ui.keys = next_keys(&mut ui.held, &mut repeat, ui.animating, ui.repaint_at);
+    }
+}
+
+fn call_theme_hook(address: u32, context: &mut ThemeScriptContext) {
+    if address == 0 {
+        return;
+    }
+    let hook: unsafe extern "C" fn(*mut ThemeScriptContext) =
+        unsafe { core::mem::transmute(address as usize) };
+    unsafe { hook(context) };
+}
+
+fn draw_theme_script(ui: &mut Ui, keys: u64, focus_rect: Rect) {
+    let mut found = [ThemeScriptInfo::default()];
+    let current = if librecalc_abi::theme_script(&mut found).is_ok() {
+        found[0]
+    } else {
+        ThemeScriptInfo::default()
+    };
+    if current.theme_address != ui.script.theme_address {
+        ui.script = current;
+        ui.script_context = ThemeScriptContext::default();
+        ui.script_loaded = false;
+        ui.script_previous_ms = (ui.now / 1_000) as u32;
+    } else {
+        ui.script = current;
+    }
+    if ui.script.theme_address == 0 {
+        return;
+    }
+
+    let now_ms = (ui.now / 1_000) as u32;
+    let previous_focus = ui.script_context.focus;
+    let focus_changed = ui.script_loaded && previous_focus != ui.focus as u32;
+    let clicked_ok = Key::OK.is_pressed(keys);
+    let clicked_exe = Key::EXE.is_pressed(keys);
+    let context = &mut ui.script_context;
+    context.abi_version = librecalc_abi::THEME_SCRIPT_ABI;
+    context.events = 0;
+    context.now_ms = now_ms;
+    context.delta_ms = now_ms.wrapping_sub(ui.script_previous_ms).min(1_000);
+    context.frame = context.frame.wrapping_add(1);
+    context.focus = ui.focus as u32;
+    context.focus_rect = focus_rect;
+    context.colors = [
+        ui.theme.background,
+        ui.theme.surface,
+        ui.theme.track,
+        ui.theme.text,
+        ui.theme.secondary,
+        ui.theme.accent,
+        ui.theme.focus,
+        ui.theme.ring,
+        ui.theme.focus_text,
+    ];
+    context.repaint_after_ms = 0;
+    context.command_count = 0;
+
+    if !ui.script_loaded {
+        context.events = theme_event::LOAD;
+        call_theme_hook(ui.script.on_load, context);
+        ui.script_loaded = true;
+    }
+    if clicked_ok || clicked_exe {
+        context.events = theme_event::CLICK
+            | if clicked_ok { theme_event::CLICK_OK } else { 0 }
+            | if clicked_exe {
+                theme_event::CLICK_EXE
+            } else {
+                0
+            };
+        call_theme_hook(ui.script.on_click, context);
+    }
+    context.events = theme_event::FRAME
+        | if focus_changed {
+            theme_event::FOCUS_CHANGED
+        } else {
+            0
+        };
+    call_theme_hook(ui.script.on_frame, context);
+
+    let count = usize::from(context.command_count).min(context.commands.len());
+    let repaint_after_ms = context.repaint_after_ms;
+    for index in 0..count {
+        let command = ui.script_context.commands[index];
+        match command.kind {
+            theme_primitive::PIXEL => push_script_rect(ui, command, false),
+            theme_primitive::RECT => push_script_rect(ui, command, false),
+            theme_primitive::OUTLINE => push_script_rect(ui, command, true),
+            theme_primitive::LINE => push_script_line(ui, command),
+            _ => {}
+        }
+    }
+    let repaint = match (ui.script.on_frame != 0, repaint_after_ms) {
+        (_, delay @ 1..) => Some(u64::from(delay)),
+        (true, 0) => Some(33),
+        (false, 0) => None,
+    };
+    if let Some(milliseconds) = repaint {
+        ui.repaint_after(milliseconds);
+    }
+    ui.script_previous_ms = now_ms;
+}
+
+fn push_script_rect(ui: &mut Ui, command: librecalc_abi::ThemeDrawCommand, outline: bool) {
+    if command.width <= 0 || command.height <= 0 {
+        return;
+    }
+    let rect = Rect {
+        x: command.x.clamp(-320, 639),
+        y: command.y.clamp(-240, 479),
+        width: command.width.min(640),
+        height: command.height.min(480),
+    };
+    let radius = u16::from(command.radius).min(rect.width.min(rect.height).max(0) as u16 / 2);
+    let shape = if outline {
+        Shape::Outline {
+            radius,
+            alpha: command.alpha,
+        }
+    } else {
+        Shape::Fill {
+            radius,
+            alpha: command.alpha,
+        }
+    };
+    ui.commands.push(Command {
+        rect,
+        clip: SCREEN,
+        color: command.color,
+        shape,
+    });
+}
+
+fn push_script_line(ui: &mut Ui, command: librecalc_abi::ThemeDrawCommand) {
+    let dx = i32::from(command.x2) - i32::from(command.x);
+    let dy = i32::from(command.y2) - i32::from(command.y);
+    let steps = dx.abs().max(dy.abs()).min(320);
+    for step in 0..=steps {
+        let divisor = steps.max(1);
+        let x = i32::from(command.x) + dx * step / divisor;
+        let y = i32::from(command.y) + dy * step / divisor;
+        if (-320..640).contains(&x) && (-240..480).contains(&y) {
+            ui.commands.push(Command {
+                rect: Rect {
+                    x: x as i16,
+                    y: y as i16,
+                    width: 1,
+                    height: 1,
+                },
+                clip: SCREEN,
+                color: command.color,
+                shape: Shape::Fill {
+                    radius: 0,
+                    alpha: command.alpha,
+                },
+            });
+        }
     }
 }
 

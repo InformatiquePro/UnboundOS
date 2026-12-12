@@ -12,6 +12,11 @@ mod lang;
 pub use lang::Lang;
 pub mod syscalls;
 pub use syscalls::{CHARACTERS, Key, Rect};
+mod theme_script;
+pub use theme_script::{
+    THEME_SCRIPT_ABI, ThemeDrawCommand, ThemeScriptContext, ThemeScriptInfo, theme_event,
+    theme_primitive,
+};
 pub const SCREEN_COPY: usize = 0x2400_1000;
 
 pub const LIBRARY: u32 = 0x9008_0000;

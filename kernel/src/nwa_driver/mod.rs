@@ -3,7 +3,7 @@
 
 use core::{mem::size_of, ptr::read_volatile};
 
-use librecalc_abi::{Error, NwaInfo, NWA_END, NWA_START};
+use librecalc_abi::{Error, NWA_END, NWA_START, NwaInfo};
 
 use crate::flash_update;
 
@@ -77,20 +77,31 @@ struct Meta {
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(bytes.get(offset..offset + 2)?.try_into().ok()?))
+    Some(u16::from_le_bytes(
+        bytes.get(offset..offset + 2)?.try_into().ok()?,
+    ))
 }
 
 fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(
+        bytes.get(offset..offset + 4)?.try_into().ok()?,
+    ))
 }
 
 fn section(bytes: &[u8], shoff: usize, shentsize: usize, index: usize) -> Option<[u32; 10]> {
     let offset = shoff.checked_add(index.checked_mul(shentsize)?)?;
     let raw = bytes.get(offset..offset + SECTION_HEADER)?;
     Some([
-        read_u32(raw, 0)?, read_u32(raw, 4)?, read_u32(raw, 8)?, read_u32(raw, 12)?,
-        read_u32(raw, 16)?, read_u32(raw, 20)?, read_u32(raw, 24)?, read_u32(raw, 28)?,
-        read_u32(raw, 32)?, read_u32(raw, 36)?,
+        read_u32(raw, 0)?,
+        read_u32(raw, 4)?,
+        read_u32(raw, 8)?,
+        read_u32(raw, 12)?,
+        read_u32(raw, 16)?,
+        read_u32(raw, 20)?,
+        read_u32(raw, 24)?,
+        read_u32(raw, 28)?,
+        read_u32(raw, 32)?,
+        read_u32(raw, 36)?,
     ])
 }
 
@@ -101,8 +112,11 @@ fn string_at(table: &[u8], offset: usize) -> Option<&[u8]> {
 
 fn align_ram_offset(offset: u32, alignment: u32) -> Result<u32, Error> {
     let alignment = alignment.max(1);
-    if !alignment.is_power_of_two() { return Err(Error::EABI); }
-    offset.checked_add(alignment - 1)
+    if !alignment.is_power_of_two() {
+        return Err(Error::EABI);
+    }
+    offset
+        .checked_add(alignment - 1)
         .map(|value| value & !(alignment - 1))
         .ok_or(Error::EOVERFLOW)
 }

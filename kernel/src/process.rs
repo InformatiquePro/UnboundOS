@@ -76,9 +76,12 @@ pub fn nwa_runtime_size() -> Option<u32> {
 
 pub fn nwa_is_running(address: u32) -> bool {
     cortex_m::interrupt::free(|cs| {
-        PROCESSES.borrow(cs).borrow().iter().flatten().any(|process| {
-            process.nwa_address == address && process.state == State::Running
-        })
+        PROCESSES
+            .borrow(cs)
+            .borrow()
+            .iter()
+            .flatten()
+            .any(|process| process.nwa_address == address && process.state == State::Running)
     })
 }
 
@@ -89,7 +92,10 @@ pub fn nwa_heap_alloc(owner: u32, increment: i32) -> Result<u32, Error> {
         if process.nwa_address == 0 || increment < 0 {
             return Err(Error::EINVAL);
         }
-        let next = process.nwa_heap.checked_add(increment as u32).ok_or(Error::ENOMEM)?;
+        let next = process
+            .nwa_heap
+            .checked_add(increment as u32)
+            .ok_or(Error::ENOMEM)?;
         let end = crate::nwa::heap_end();
         if next > end {
             return Err(Error::ENOMEM);
@@ -175,9 +181,12 @@ pub fn delete_user_app() -> Result<(), Error> {
         return Err(Error::ENOENT);
     }
     let running = cortex_m::interrupt::free(|cs| {
-        PROCESSES.borrow(cs).borrow().iter().flatten().any(|process| {
-            process.app.address() == USER_APP_FLASH
-        })
+        PROCESSES
+            .borrow(cs)
+            .borrow()
+            .iter()
+            .flatten()
+            .any(|process| process.app.address() == USER_APP_FLASH)
     });
     if running {
         return Err(Error::EBUSY);
@@ -209,8 +218,7 @@ fn discard_paused(processes: &mut Processes, owner: u32, protected: Option<u32>)
             id != owner
                 && Some(id) != protected
                 && entry.is_some_and(|process| {
-                    process.state == State::Paused
-                        && (!keep_boot || process.app.address() != boot)
+                    process.state == State::Paused && (!keep_boot || process.app.address() != boot)
                 })
         }) {
             return discard(processes, slot as u32 + 1);
@@ -320,10 +328,12 @@ pub fn launch_nwa(owner: u32, address: u32, ram_size: u32) -> Result<usize, Erro
         for id in 1..=MAX_PROCESSES as u32 {
             discard(processes, id);
         }
-        Ok(create(processes, app, None, Some((address, ram_size))).unwrap_or_else(|_| {
-            create(processes, unsafe { &BOOT }, None, None)
-                .expect("app RAM unavailable after failed NWA launch")
-        }))
+        Ok(
+            create(processes, app, None, Some((address, ram_size))).unwrap_or_else(|_| {
+                create(processes, unsafe { &BOOT }, None, None)
+                    .expect("app RAM unavailable after failed NWA launch")
+            }),
+        )
     })
 }
 
@@ -453,8 +463,7 @@ fn create(
     // screen-sized app area would waste almost 40 KiB while the NWA already
     // owns its separate runtime window.
     let area_size = if nwa.is_some() { PAGE_SIZE } else { AREA };
-    let initial_bytes = nwa
-        .map(|(_, ram_size)| (ram_size as usize).next_multiple_of(PAGE_SIZE));
+    let initial_bytes = nwa.map(|(_, ram_size)| (ram_size as usize).next_multiple_of(PAGE_SIZE));
     if nwa.is_some() {
         memory::alloc_at(
             id,

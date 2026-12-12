@@ -15,8 +15,8 @@ static mut USER_LED_CONFIG: u32 = 0;
 const fn unpack_rgb565(raw: u16) -> Rgb565 {
     Rgb565::new(
         ((raw >> 11) & 0x1F) as u8,
-                ((raw >> 5) & 0x3F) as u8,
-                (raw & 0x1F) as u8,
+        ((raw >> 5) & 0x3F) as u8,
+        (raw & 0x1F) as u8,
     )
 }
 
@@ -60,7 +60,11 @@ fn compute_user_color(config: u32, now_ms: u64) -> u16 {
         1 => {
             // Clignotement
             let period_ms = (1200 / speed).max(80);
-            if (now_ms / period_ms) % 2 == 0 { raw } else { 0 }
+            if (now_ms / period_ms) % 2 == 0 {
+                raw
+            } else {
+                0
+            }
         }
         2 => {
             // Respiration
@@ -69,8 +73,8 @@ fn compute_user_color(config: u32, now_ms: u64) -> u16 {
             let level = if phase < 100 { phase } else { 200 - phase } as u32;
             pack_rgb565(
                 (u32::from(r) * level / 100) as u8,
-                        (u32::from(g) * level / 100) as u8,
-                        (u32::from(b) * level / 100) as u8,
+                (u32::from(g) * level / 100) as u8,
+                (u32::from(b) * level / 100) as u8,
             )
         }
         3 => {
@@ -218,20 +222,20 @@ fn call(frame: &mut ExceptionFrame, owner: u32) -> Option<usize> {
         &mut next,
         |address, length, write| {
             let in_flash = address >= EXTERNAL_FLASH_START
-            && address
-            .checked_add(length)
-            .is_some_and(|end| end <= EXTERNAL_FLASH_END);
+                && address
+                    .checked_add(length)
+                    .is_some_and(|end| end <= EXTERNAL_FLASH_END);
             if owner == 0
                 || memory::owns(owner, address as usize, length as usize)
                 || !write && in_flash
-                {
-                    Ok(())
-                } else {
-                    Err(Error::EFAULT)
-                }
+            {
+                Ok(())
+            } else {
+                Err(Error::EFAULT)
+            }
         },
         frame.r12(),
-                                                     [frame.r0(), frame.r1(), frame.r2(), frame.r3()]
+        [frame.r0(), frame.r1(), frame.r2(), frame.r3()]
     );
     if next.is_some() {
         return next;

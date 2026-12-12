@@ -44,9 +44,13 @@ pub fn occupied_size(address: u32) -> Option<u32> {
         }
         _ => return None,
     };
-    let expected = if magic == NWA_MAGIC { 6 } else { 1 };
+    let expected = if magic == NWA_MAGIC {
+        version == 6
+    } else {
+        matches!(version, 1 | 2)
+    };
     let end = address.checked_add(size)?;
-    let structurally_valid = version == expected
+    let structurally_valid = expected
         && size >= SECTOR_SIZE
         && size.is_multiple_of(SECTOR_SIZE)
         && in_storage(address)

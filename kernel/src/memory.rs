@@ -200,7 +200,10 @@ pub fn alloc_at(owner: u32, address: usize, size: usize, heap: bool) -> Result<u
             return Err(Error::EINVAL);
         }
         let end = address.checked_add(size).ok_or(Error::EOVERFLOW)?;
-        if !APP_RAM.iter().any(|region| address >= region.start && end <= region.end) {
+        if !APP_RAM
+            .iter()
+            .any(|region| address >= region.start && end <= region.end)
+        {
             return Err(Error::EFAULT);
         }
         if memory.allocations.iter().flatten().any(|allocation| {
@@ -214,7 +217,12 @@ pub fn alloc_at(owner: u32, address: usize, size: usize, heap: bool) -> Result<u
             .position(Option::is_none)
             .ok_or(Error::ENOMEM)?;
         unsafe { core::ptr::write_bytes(address as *mut u8, 0, size) };
-        memory.allocations[slot] = Some(Allocation { owner, address, capacity: size, heap });
+        memory.allocations[slot] = Some(Allocation {
+            owner,
+            address,
+            capacity: size,
+            heap,
+        });
         Ok(address)
     })
 }

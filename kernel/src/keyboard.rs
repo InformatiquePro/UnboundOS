@@ -13,7 +13,11 @@ const FORCE_CLOSE: u64 = 1 << Key::Shift as u8 | 1 << Key::Alpha as u8 | 1 << Ke
 
 /// Applies the brightness setting, a backlight level from 1 to 15 (0 = the default, 8).
 pub fn set_brightness(level: u32) {
-    let level = if level == 0 { 8 } else { level.min(Backlight::MAX_LEVEL.into()) as u8 };
+    let level = if level == 0 {
+        8
+    } else {
+        level.min(Backlight::MAX_LEVEL.into()) as u8
+    };
     cortex_m::interrupt::free(|cs| {
         let mut screen = SCREEN.borrow(cs).borrow_mut();
         match screen.as_mut() {
@@ -46,7 +50,9 @@ pub fn scan(owner: u32, next: &mut Option<usize>) -> u64 {
         let backlight = n0120_hardware::standby(exam, level);
         let now = micros();
         cortex_m::interrupt::free(|cs| {
-            SCREEN.borrow(cs).replace(Some((backlight, level, now, now)));
+            SCREEN
+                .borrow(cs)
+                .replace(Some((backlight, level, now, now)));
         });
         keys = n0120_hardware::read_keyboard();
     }

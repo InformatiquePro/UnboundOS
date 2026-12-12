@@ -35,7 +35,7 @@
     "theme.eyebrow": "04 // THÈMES",
     "theme.title": "Installer un thème",
     "theme.desc": "Le kernel cherche dynamiquement un emplacement libre partagé avec les apps NWA. Le transfert ne peut écrire qu’à l’adresse que le kernel a autorisée.",
-    "theme.abi": "ABI 1.2 Minimum",
+    "theme.abi": "ABI 1.2 Minimum, certains theme peuvent nécéssite une ABI plus récentes.",
     "theme.pick": "Choisir un thème",
     "theme.send": "Installer le thème",
     "script.eyebrow": "05 // SCRIPTS",
@@ -48,7 +48,7 @@
     "log.title": "Activité",
     "log.waiting": "En attente d’une connexion…",
     "footer.hosted": "Hébergé sur Cloudflare Workers · Fait avec l'aide de l'IA",
-    "footer.version": "Version 4 du flasheur web (UnboundOS ABI 1.1 minimum)",
+    "footer.version": "Version 4.1 du flasheur web (UnboundOS ABI 1.1 minimum)",
     "footer.opensource": "UnboundOS est Open source et <a href=\"https://github.com/InformatiquePro/UnboundOS\" target=\"_blank\" rel=\"noopener noreferrer\">son code source est sur GitHub</a>.",
     "footer.inspired": "Thème inspiré du site d'Omarchy"
   },
@@ -88,7 +88,7 @@
     "theme.eyebrow": "04 // THEMES",
     "theme.title": "Install a theme",
     "theme.desc": "The kernel dynamically finds a free slot shared with NWA apps. The transfer can only write to the address authorized by the kernel.",
-    "theme.abi": "ABI 1.2 Minimum",
+    "theme.abi": "ABI 1.2 Minimum, some themes may require a more recent ABI.",
     "theme.pick": "Choose a theme",
     "theme.send": "Install theme",
     "script.eyebrow": "05 // SCRIPTS",
@@ -101,7 +101,7 @@
     "log.title": "Activity",
     "log.waiting": "Waiting for connection…",
     "footer.hosted": "Hosted on Cloudflare Workers · Built with AI assistance",
-    "footer.version": "Web flasher version 4 (UnboundOS ABI 1.1 minimum)",
+    "footer.version": "Web flasher version 4.1 (UnboundOS ABI 1.1 minimum)",
     "footer.opensource": "UnboundOS is Open Source and <a href=\"https://github.com/InformatiquePro/UnboundOS\" target=\"_blank\" rel=\"noopener noreferrer\">its source code is on GitHub</a>.",
     "footer.inspired": "Theme inspired by Omarchy's website"
   }

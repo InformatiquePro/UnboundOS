@@ -5,12 +5,16 @@ use core::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use librecalc_abi::{Error, ThemeEffect, ThemeIcon, ThemeInfo, ThemePalette, setting};
+use librecalc_abi::{
+    Error, ThemeEffect, ThemeIcon, ThemeInfo, ThemePalette, ThemeScriptInfo, setting,
+};
 
 use crate::{settings, storage};
 
 const MAGIC: [u8; 4] = *b"LCTH";
-const VERSION: u16 = 1;
+const VERSION_1: u16 = 1;
+const VERSION_2: u16 = 2;
+const FLAG_RELOCATED: u16 = 1;
 const HEADER_SIZE: u16 = 128;
 const ICON_ENTRY_SIZE: u32 = 16;
 const MAX_ICONS: u16 = 32;
@@ -32,7 +36,7 @@ struct Header {
     author: [u8; 32],
     colors: [u16; 9],
     padding: [u8; 6],
-    effect: [u8; 16],
+    extension: [u8; 16],
 }
 
 const _: () = assert!(core::mem::size_of::<Header>() == HEADER_SIZE as usize);
@@ -41,7 +45,7 @@ fn bytes(address: u32, length: u32) -> &'static [u8] {
     unsafe { core::slice::from_raw_parts(address as *const u8, length as usize) }
 }
 
-fn header(address: u32) -> Option<Header> {
+fn header(address: u32, installed: bool) -> Option<Header> {
     let header_end = address.checked_add(u32::from(HEADER_SIZE))?;
     if !address.is_multiple_of(storage::SECTOR_SIZE)
         || !storage::in_storage(address)
@@ -53,11 +57,16 @@ fn header(address: u32) -> Option<Header> {
     let end = address.checked_add(value.slot_size)?;
     let table_end = u32::from(value.header_size)
         .checked_add(u32::from(value.icon_count).checked_mul(ICON_ENTRY_SIZE)?)?;
+    let flags = match (value.version, installed) {
+        (VERSION_1, _) => 0,
+        (VERSION_2, false) => 0,
+        (VERSION_2, true) => FLAG_RELOCATED,
+        _ => return None,
+    };
     (value.magic == MAGIC
-        && value.version == VERSION
         && value.header_size == HEADER_SIZE
         && value.icon_count <= MAX_ICONS
-        && value.flags == 0
+        && value.flags == flags
         && value.total_size >= table_end
         && value.total_size <= MAX_SIZE
         && value.total_size <= value.slot_size
@@ -68,8 +77,22 @@ fn header(address: u32) -> Option<Header> {
         .then_some(value)
 }
 
+fn descriptor(value: &Header) -> crate::theme_script::Descriptor {
+    let raw = value.extension;
+    crate::theme_script::Descriptor {
+        offset: u32::from_le_bytes(raw[0..4].try_into().unwrap()),
+        length: u32::from_le_bytes(raw[4..8].try_into().unwrap()),
+        on_load: u16::from_le_bytes(raw[8..10].try_into().unwrap()),
+        on_frame: u16::from_le_bytes(raw[10..12].try_into().unwrap()),
+        on_click: u16::from_le_bytes(raw[12..14].try_into().unwrap()),
+        abi: raw[14],
+        reserved: raw[15],
+    }
+}
+
 fn payload_valid(address: u32, value: &Header) -> bool {
     let table_end = u32::from(value.header_size) + u32::from(value.icon_count) * ICON_ENTRY_SIZE;
+    let mut data_end = table_end;
     for index in 0..u32::from(value.icon_count) {
         let entry = address + u32::from(HEADER_SIZE) + index * ICON_ENTRY_SIZE;
         let raw = bytes(entry, ICON_ENTRY_SIZE);
@@ -96,8 +119,16 @@ fn payload_valid(address: u32, value: &Header) -> bool {
         {
             return false;
         }
+        data_end = data_end.max(end);
     }
-    let effect = value.effect;
+    if value.version == VERSION_2 {
+        let script = descriptor(value);
+        if script.length != 0 && script.offset < data_end {
+            return false;
+        }
+        return crate::theme_script::validate(bytes(address, value.total_size), script).is_ok();
+    }
+    let effect = value.extension;
     let kind = effect[0];
     let trigger = effect[1];
     let count = effect[2];
@@ -122,7 +153,13 @@ fn checksum(address: u32, length: u32) -> u32 {
 }
 
 fn valid_record(address: u32) -> Option<Header> {
-    let value = header(address)?;
+    let value = header(address, true)?;
+    (checksum(address, value.total_size) == value.checksum && payload_valid(address, &value))
+        .then_some(value)
+}
+
+fn raw_record(address: u32) -> Option<Header> {
+    let value = header(address, false)?;
     (checksum(address, value.total_size) == value.checksum && payload_valid(address, &value))
         .then_some(value)
 }
@@ -145,7 +182,7 @@ fn active() -> Option<(u32, Header)> {
         return None;
     }
     if VALIDATED_ACTIVE.load(Ordering::Relaxed) == address {
-        return header(address).map(|value| (address, value));
+        return header(address, true).map(|value| (address, value));
     }
     let value = valid(address)?;
     VALIDATED_ACTIVE.store(address, Ordering::Relaxed);
@@ -159,12 +196,21 @@ pub(crate) fn reserve(length: u32) -> Option<u32> {
 }
 
 pub(crate) fn finalize(address: u32, length: u32) -> Result<(), Error> {
-    let result = valid(address).filter(|header| header.total_size == length);
-    if result.is_none() {
+    let Some(value) = raw_record(address).filter(|header| header.total_size == length) else {
         let _ = storage::erase(
             address,
             storage::slot_size(length).unwrap_or(storage::SECTOR_SIZE),
         );
+        return Err(Error::EABI);
+    };
+    if value.version == VERSION_2
+        && crate::theme_script::install(address, value.total_size, descriptor(&value)).is_err()
+    {
+        let _ = storage::erase(address, value.slot_size);
+        return Err(Error::EABI);
+    }
+    if valid(address).is_none() {
+        let _ = storage::erase(address, value.slot_size);
         return Err(Error::EABI);
     }
     Ok(())
@@ -261,7 +307,10 @@ pub(crate) fn icon(name: &[u8], output: &mut ThemeIcon) -> Result<u32, Error> {
 
 pub(crate) fn effect(output: &mut ThemeEffect) -> Result<u32, Error> {
     let (address, value) = active().ok_or(Error::ENOENT)?;
-    let raw = value.effect;
+    if value.version != VERSION_1 {
+        return Err(Error::ENOENT);
+    }
+    let raw = value.extension;
     let effect = ThemeEffect {
         kind: raw[0],
         trigger: raw[1],
@@ -274,5 +323,29 @@ pub(crate) fn effect(output: &mut ThemeEffect) -> Result<u32, Error> {
         return Err(Error::EABI);
     }
     *output = effect;
+    Ok(address)
+}
+
+pub(crate) fn script(output: &mut ThemeScriptInfo) -> Result<u32, Error> {
+    let (address, value) = active().ok_or(Error::ENOENT)?;
+    if value.version != VERSION_2 {
+        return Err(Error::ENOENT);
+    }
+    let script = descriptor(&value);
+    if script.length == 0 {
+        return Err(Error::ENOENT);
+    }
+    let base = address.checked_add(script.offset).ok_or(Error::EOVERFLOW)?;
+    let entry = |offset: u16| {
+        (offset != crate::theme_script::NO_HOOK)
+            .then(|| base + u32::from(offset) | 1)
+            .unwrap_or(0)
+    };
+    *output = ThemeScriptInfo {
+        theme_address: address,
+        on_load: entry(script.on_load),
+        on_frame: entry(script.on_frame),
+        on_click: entry(script.on_click),
+    };
     Ok(address)
 }

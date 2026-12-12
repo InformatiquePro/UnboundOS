@@ -11,7 +11,7 @@ macro_rules! syscall_definitions {
                 copy(env!("CARGO_PKG_VERSION"), buffer)
             }
             0x01 => fn abi_version(buffer: &mut [u8]) -> &str {
-                copy("1.2-Unbound", buffer)
+                copy("1.3-Unbound", buffer)
             }
             0x02 => fn reset() -> () {
                 n0120_hardware::reset()
@@ -87,6 +87,10 @@ macro_rules! syscall_definitions {
             0x2C => fn theme_effect(effect: &mut [$crate::ThemeEffect]) -> u32 {
                 let effect = effect.first_mut().ok_or(Error::EINVAL)?;
                 crate::theme::effect(effect)
+            }
+            0x2D => fn theme_script(script: &mut [$crate::ThemeScriptInfo]) -> u32 {
+                let script = script.first_mut().ok_or(Error::EINVAL)?;
+                crate::theme::script(script)
             }
             0x26 => fn nwa_last_fault(info: &mut [$crate::NwaFault]) -> u32 {
                 let info = info.first_mut().ok_or(Error::EINVAL)?;
@@ -290,6 +294,7 @@ impl Key {
     }
 }
 
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
     pub x: i16,

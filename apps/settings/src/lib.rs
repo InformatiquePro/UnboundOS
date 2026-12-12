@@ -560,7 +560,7 @@ fn main() -> u32 {
                         let os_ver =
                             librecalc_abi::os_version(&mut os_buf).unwrap_or("Alpha1-Release");
                         let abi_ver =
-                            librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.1_Unbound");
+                            librecalc_abi::abi_version(&mut abi_buf).unwrap_or("1.3_Unbound");
 
                         let bat_raw = librecalc_abi::battery().unwrap_or(0);
                         let bat_pct = bat_raw & 0xFF;
