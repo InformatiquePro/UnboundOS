@@ -7,7 +7,7 @@ use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use graphite_ui::{Align, Font, Icon};
-use librecalc_abi::{AppHeader, Key, Lang, USER_APP_FLASH, setting};
+use librecalc_abi::{AppHeader, Key, Lang, ThemeInfo, USER_APP_FLASH, setting};
 
 mod strings;
 
@@ -25,6 +25,7 @@ enum Page {
     Time,
     Exam,
     Apps,
+    Themes,
     About,
     Contributors,
 }
@@ -92,6 +93,11 @@ fn main() -> u32 {
     let mut confirm_exam = false;
     let mut confirm_delete = false;
     let mut delete_error = false;
+    let mut confirm_theme_delete = false;
+    let mut theme_delete_address = 0;
+    let mut themes = [ThemeInfo::default(); 32];
+    let mut theme_count = 0usize;
+    let mut themes_loaded = false;
     let user_app = installed_user_app();
 
     graphite_ui::run(|ui| {
@@ -122,6 +128,7 @@ fn main() -> u32 {
             Page::Time => s.set_time,
             Page::Exam => s.exam_mode,
             Page::Apps => s.app_manager,
+            Page::Themes => s.themes,
             Page::About => s.about,
             Page::Contributors => s.contributors,
         };
@@ -203,8 +210,14 @@ fn main() -> u32 {
                         // 6. Thème clair / sombre
                         let light = librecalc_abi::setting(setting::THEME) == Ok(1);
                         ui.toggle(s.light_theme, light).on_change(|light| {
+                            let _ = librecalc_abi::theme_select(0);
                             let _ = librecalc_abi::set_setting(setting::THEME, light.into());
                         });
+
+                        if ui.list_row(Icon::Pencil, s.themes, s.manage).clicked {
+                            themes_loaded = false;
+                            page = Page::Themes;
+                        }
 
                         // 7. Luminosité (Slider)
                         let bright = get_brightness();
@@ -465,6 +478,70 @@ fn main() -> u32 {
                         }
                     }
 
+                    Page::Themes => {
+                        let active = read_u32(setting::ACTIVE_THEME, 0);
+                        let light = read_u32(setting::THEME, 0) == 1;
+                        if ui
+                            .list_row(
+                                Icon::CircleDashed,
+                                s.dark_theme,
+                                if active == 0 && !light { s.active } else { "" },
+                            )
+                            .clicked
+                        {
+                            let _ = librecalc_abi::theme_select(0);
+                            let _ = librecalc_abi::set_setting(setting::THEME, 0);
+                        }
+                        if ui
+                            .list_row(
+                                Icon::CircleDashed,
+                                s.light_theme,
+                                if active == 0 && light { s.active } else { "" },
+                            )
+                            .clicked
+                        {
+                            let _ = librecalc_abi::theme_select(0);
+                            let _ = librecalc_abi::set_setting(setting::THEME, 1);
+                        }
+                        if !themes_loaded {
+                            theme_count =
+                                librecalc_abi::theme_list(&mut themes).unwrap_or(0) as usize;
+                            themes_loaded = true;
+                        }
+                        for theme in themes.iter().take(theme_count.min(themes.len())) {
+                            let end = theme
+                                .name
+                                .iter()
+                                .position(|&byte| byte == 0)
+                                .unwrap_or(theme.name.len());
+                            let name = core::str::from_utf8(&theme.name[..end]).unwrap_or("?");
+                            if ui
+                                .list_row(
+                                    Icon::Pencil,
+                                    name,
+                                    if active == theme.address {
+                                        s.active
+                                    } else {
+                                        ""
+                                    },
+                                )
+                                .clicked
+                            {
+                                let _ = librecalc_abi::theme_select(theme.address);
+                            }
+                        }
+                        if theme_count == 0 {
+                            ui.text(s.no_themes).font(Font::Body).color(secondary);
+                        }
+                        if active != 0 && ui.button(s.delete_theme).clicked {
+                            theme_delete_address = active;
+                            confirm_theme_delete = true;
+                        }
+                        if ui.button(s.back).clicked {
+                            page = Page::Main;
+                        }
+                    }
+
                     Page::About => {
                         // Bouton Contributors
                         if ui
@@ -576,6 +653,21 @@ fn main() -> u32 {
                     } else {
                         delete_error = true;
                     }
+                }
+            });
+        }
+        if confirm_theme_delete {
+            let buttons = [s.cancel, s.delete_theme];
+            ui.dialog(
+                s.delete_theme_confirm_title,
+                s.delete_theme_confirm_message,
+                &buttons,
+            )
+            .on_change(|picked| {
+                confirm_theme_delete = false;
+                if picked == 1 {
+                    let _ = librecalc_abi::theme_delete(theme_delete_address);
+                    themes_loaded = false;
                 }
             });
         }

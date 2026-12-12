@@ -20,7 +20,9 @@ mod memory;
 mod nwa;
 mod process;
 mod settings;
+mod storage;
 mod svc;
+mod theme;
 mod usb;
 
 #[used]

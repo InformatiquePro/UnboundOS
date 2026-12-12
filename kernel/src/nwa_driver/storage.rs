@@ -19,46 +19,19 @@ fn read_record(address: u32) -> Option<Record> {
 }
 
 fn next_sector(address: u32) -> Option<u32> {
-    let next = address.checked_add(SECTOR_SIZE)?;
-    if next == librecalc_abi::SETTINGS { Some(librecalc_abi::SETTINGS + SECTOR_SIZE) }
-    else if next < NWA_END { Some(next) } else { None }
+    crate::storage::next_sector(address)
 }
 
 fn in_storage(address: u32) -> bool {
-    (NWA_START..librecalc_abi::SETTINGS).contains(&address)
-        || (librecalc_abi::SETTINGS + SECTOR_SIZE..NWA_END).contains(&address)
+    crate::storage::in_storage(address)
 }
 
 fn slot_size(payload_size: u32) -> Option<u32> {
     RECORD_SIZE.checked_add(payload_size)?.checked_next_multiple_of(SECTOR_SIZE)
 }
 
-fn overlaps_record(candidate: u32, end: u32) -> bool {
-    let mut address = NWA_START;
-    while in_storage(address) {
-        if let Some(record) = read_record(address) {
-            let record_end = address.saturating_add(record.slot_size);
-            if address < end && record_end > candidate { return true; }
-        }
-        address = match next_sector(address) { Some(next) => next, None => break };
-    }
-    false
-}
-
 pub(crate) fn reserve(payload_size: u32) -> Option<u32> {
-    let needed = slot_size(payload_size)?;
-    for (range_start, range_end) in [
-        (NWA_START, librecalc_abi::SETTINGS),
-        (librecalc_abi::SETTINGS + SECTOR_SIZE, NWA_END),
-    ] {
-        let mut address = range_start;
-        while let Some(end) = address.checked_add(needed) {
-            if end > range_end { break; }
-            if !overlaps_record(address, end) { return Some(address); }
-            address = address.checked_add(SECTOR_SIZE)?;
-        }
-    }
-    None
+    crate::storage::reserve(RECORD_SIZE.checked_add(payload_size)?)
 }
 
 fn payload_bytes(address: u32, length: u32) -> &'static [u8] {
@@ -120,13 +93,8 @@ pub(crate) fn delete(owner: u32, address: u32) -> Result<(), Error> {
     erase_range(address, record.slot_size)
 }
 
-fn erase_range(mut address: u32, length: u32) -> Result<(), Error> {
-    let end = address.checked_add(length).ok_or(Error::EOVERFLOW)?;
-    while address < end {
-        flash_update::erase_sector(address).map_err(|_| Error::EIO)?;
-        address = next_sector(address).ok_or(Error::EIO)?;
-    }
-    Ok(())
+fn erase_range(address: u32, length: u32) -> Result<(), Error> {
+    crate::storage::erase(address, length)
 }
 
 pub(crate) fn launch(owner: u32, address: u32, next: &mut Option<usize>) -> Result<(), Error> {

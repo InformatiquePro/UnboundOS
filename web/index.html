@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Gestionnaire USB pour UnboundOS sur NumWorks N0120">
+    <meta id="meta-desc" name="description" content="Gestionnaire USB pour UnboundOS sur NumWorks N0120">
     <title>UnboundOS · USB manager</title>
     <link rel="stylesheet" href="styles.css">
     <script type="module" src="usb.js"></script>
@@ -20,11 +20,14 @@
           <span class="muted">ABI 1.1+</span>
         </div>
         <div class="topbar-right">
-          <button type="button" id="theme-cycle" class="theme-btn" title="Raccourci : touche T">
-            Thème : <span id="theme-name">Tokyo Night</span> <kbd>T</kbd>
+          <button type="button" id="lang-toggle" class="theme-btn" data-i18n-title="nav.langTitle" title="Changer de langue (Raccourci : touche L)">
+            <span id="lang-label">FR</span> <kbd>L</kbd>
           </button>
-          <button type="button" id="pixel-toggle" class="theme-btn" title="Activer/désactiver les pixels">
-            Pixels : <span id="pixel-state">ON</span>
+          <button type="button" id="theme-cycle" class="theme-btn" data-i18n-title="nav.themeTitle" title="Raccourci : touche T">
+            <span data-i18n="nav.theme">Thème :</span> <span id="theme-name">Tokyo Night</span> <kbd>T</kbd>
+          </button>
+          <button type="button" id="pixel-toggle" class="theme-btn" data-i18n-title="nav.pixelsTitle" title="Activer/désactiver les pixels">
+            <span data-i18n="nav.pixels">Pixels :</span> <span id="pixel-state">ON</span>
           </button>
         </div>
       </div>
@@ -33,20 +36,25 @@
     <main class="shell">
       <header class="hero">
         <div class="hero-copy">
-          <p class="eyebrow">00 // SYSTÈME & FLASH</p>
+          <p class="eyebrow" data-i18n="hero.eyebrow">00 // SYSTÈME & FLASH</p>
           <h1>USB manager</h1>
-          <p class="intro">Installez des applications natives UnboundOS ou des binaires NumWorks NWA directement en mémoire Flash.</p>
+          <p class="intro" data-i18n="hero.intro">Installez des applications natives UnboundOS, des binaires NumWorks NWA ou des thèmes pour UnboundOS.</p>
+          <p class="muted" style="margin-top: 0.75rem; font-size: 0.9rem;" data-i18n-html="hero.flashNote">
+            Prenez la dernière release et ne flashez que <code>unboundos-ext.dfu</code> sur le mode DFU du Bootloader LibreCalc.
+          </p>
         </div>
-        <div class="hero-actions">
-          <button id="connect" class="button primary">Connecter la calculatrice</button>
+        <div class="hero-actions" style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center;">
+          <button id="connect" class="button primary" data-i18n="hero.connect">Connecter la calculatrice</button>
+          <a href="https://github.com/InformatiquePro/UnboundOS/releases/latest" target="_blank" rel="noopener noreferrer" class="button" data-i18n="hero.download">Télécharger UnboundOS</a>
+          <a href="https://github.com/InformatiquePro/UnboundOS" target="_blank" rel="noopener noreferrer" class="button" data-i18n="hero.source">Code source (GitHub)</a>
         </div>
       </header>
 
       <section class="status-bar" aria-label="État et progression">
-        <div id="notice" class="notice" role="status">Connectez une calculatrice pour commencer.</div>
+        <div id="notice" class="notice" role="status" data-i18n="status.notice">Connectez une calculatrice pour commencer.</div>
         <div class="progress-panel" aria-live="polite" aria-label="Progression du transfert">
           <div class="progress-meta">
-            <span id="progress-label">Aucun transfert</span>
+            <span id="progress-label" data-i18n="status.noTransfer">Aucun transfert</span>
             <strong id="progress-percent">0 %</strong>
           </div>
           <progress id="progress" max="100" value="0">0 %</progress>
@@ -55,90 +63,166 @@
 
       <section class="grid info-grid" aria-labelledby="device-title">
         <div class="section-heading">
-          <p class="eyebrow">01 // APPAREIL</p>
-          <h2 id="device-title">Informations</h2>
+          <p class="eyebrow" data-i18n="device.eyebrow">01 // APPAREIL</p>
+          <h2 id="device-title" data-i18n="device.title">Informations</h2>
         </div>
         <dl class="facts">
-          <div><dt>Version</dt><dd id="version">—</dd></div>
-          <div><dt>Système</dt><dd id="os">—</dd></div>
-          <div><dt>ABI</dt><dd id="abi">—</dd></div>
-          <div><dt>Matériel</dt><dd id="hardware">—</dd></div>
+          <div><dt data-i18n="device.version">Version</dt><dd id="version">—</dd></div>
+          <div><dt data-i18n="device.os">Système</dt><dd id="os">—</dd></div>
+          <div><dt data-i18n="device.abi">ABI</dt><dd id="abi">—</dd></div>
+          <div><dt data-i18n="device.hardware">Matériel</dt><dd id="hardware">—</dd></div>
         </dl>
       </section>
 
       <section class="grid action-grid" aria-label="Actions USB">
         <article class="card">
           <div class="card-head">
-            <p class="eyebrow">02 // LOGICIEL NATIF</p>
-            <span class="tag">.BIN / LCAP</span>
+            <p class="eyebrow" data-i18n="app.eyebrow">02 // LOGICIEL NATIF</p>
+            <span class="tag">.BIN / FLASH</span>
           </div>
-          <h2>Envoyer une app</h2>
-          <p class="muted">Fichier compilé UnboundOS, avec en-tête <code>LCAP</code>. Taille attendue : 64 KiB. L’emplacement réservé protège <code>home</code>.</p>
-          <label class="field">Adresse flash
+          <h2 data-i18n="app.title">Envoyer une app</h2>
+          <p class="muted" data-i18n-html="app.desc">Fichier compilé UnboundOS, avec en-tête <code>LCAP</code>. Taille attendue : 64 KiB.</p>
+          <label class="field">
+            <span data-i18n="app.address">Adresse flash</span>
             <input id="app-address" value="0x90200000" inputmode="text" spellcheck="false">
           </label>
           <div class="card-footer">
             <label class="file-picker">
-              <span class="file-label">Choisir un fichier</span>
+              <span class="file-label" data-i18n="app.pick">Choisir un fichier</span>
               <input id="app-file" type="file" accept=".bin,application/octet-stream">
             </label>
-            <button id="send-app" class="button primary" disabled>Envoyer l’app</button>
+            <button id="send-app" class="button primary" disabled data-i18n="app.send">Envoyer l’app</button>
           </div>
         </article>
 
         <article class="card">
           <div class="card-head">
-            <p class="eyebrow">03 // APPLICATIONS NWA</p>
+            <p class="eyebrow" data-i18n="nwa.eyebrow">03 // APPLICATIONS NWA</p>
             <span class="tag">.NWA / FLASH</span>
           </div>
-          <h2>Installer une app NumWorks</h2>
-          <p class="muted">Choisissez directement un fichier <code>.nwa</code>. Le kernel réserve un emplacement, puis le navigateur écrit en Flash externe sans copie en RAM. Le bootloader et son DFU ne sont jamais touchés.</p>
+          <h2 data-i18n="nwa.title">Installer une app NumWorks</h2>
+          <p class="muted" data-i18n-html="nwa.desc">Choisissez directement un fichier <code>.nwa</code>. Le kernel réserve un emplacement, puis le navigateur écrit en Flash externe.</p>
           <div class="card-footer">
             <label class="file-picker">
-              <span class="file-label">Choisir une application</span>
+              <span class="file-label" data-i18n="nwa.pick">Choisir une application</span>
               <input id="nwa-file" type="file" accept=".nwa,application/octet-stream">
             </label>
-            <button id="send-nwa" class="button primary" disabled>Installer l’app NWA</button>
+            <button id="send-nwa" class="button primary" disabled data-i18n="nwa.send">Installer l’app NWA</button>
           </div>
         </article>
 
         <article class="card wide">
           <div class="card-head">
-            <p class="eyebrow">04 // SCRIPTS</p>
-            <span class="tag">.PY / EXPERIMENTAL</span>
+            <p class="eyebrow" data-i18n="theme.eyebrow">04 // THÈMES</p>
+            <span class="tag">.THEME / LCTH</span>
           </div>
-          <h2>Envoyer un script</h2>
-          <p class="muted">Les fichiers <code>.py</code> sont prêts pour Python. Le firmware actuel répondra « non supporté ».</p>
+          <h2 data-i18n="theme.title">Installer un thème</h2>
+          <p class="muted" data-i18n="theme.desc">Le kernel cherche dynamiquement un emplacement libre partagé avec les apps NWA. Le transfert ne peut écrire qu’à l’adresse que le kernel a autorisée.</p>
+          <p class="muted" data-i18n="theme.abi">ABI 1.2 Minimum</p>
           <div class="card-footer inline-footer">
             <label class="file-picker">
-              <span class="file-label">Choisir un script</span>
+              <span class="file-label" data-i18n="theme.pick">Choisir un thème</span>
+              <input id="theme-file" type="file" accept=".theme,application/octet-stream">
+            </label>
+            <button id="send-theme" class="button primary" disabled data-i18n="theme.send">Installer le thème</button>
+          </div>
+        </article>
+
+        <article class="card wide">
+          <div class="card-head">
+            <p class="eyebrow" data-i18n="script.eyebrow">05 // SCRIPTS</p>
+            <span class="tag" data-i18n="script.tag">.PY / NON UTILISABLE</span>
+          </div>
+          <h2 data-i18n="script.title">Envoyer un script</h2>
+          <p class="muted" data-i18n-html="script.desc">Les fichiers <code>.py</code> sont prêts pour Python. Le firmware actuel répondra « non supporté ».</p>
+          <div class="card-footer inline-footer">
+            <label class="file-picker">
+              <span class="file-label" data-i18n="script.pick">Choisir un script</span>
               <input id="script-file" type="file" accept=".py,text/x-python,text/plain">
             </label>
-            <button id="send-script" class="button" disabled>Envoyer le script</button>
+            <button id="send-script" class="button" disabled data-i18n="script.send">Envoyer le script</button>
           </div>
         </article>
       </section>
 
       <section class="log-panel" aria-labelledby="log-title">
         <div class="section-heading">
-          <p class="eyebrow">05 // JOURNAL</p>
-          <h2 id="log-title">Activité</h2>
+          <p class="eyebrow" data-i18n="log.eyebrow">06 // JOURNAL</p>
+          <h2 id="log-title" data-i18n="log.title">Activité</h2>
         </div>
-        <pre id="log" aria-live="polite">En attente d’une connexion…</pre>
+        <pre id="log" aria-live="polite" data-i18n="log.waiting">En attente d’une connexion…</pre>
       </section>
     </main>
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <span>Hébergé sur Cloudflare Workers · Fait avec l'aide de l'IA</span>
-        <span>Version 3 (UnboundOS ABI 1.1 minimum)</span>
-        <span>UnboundOS est Open source et son code source est sur Github.</span>
-        <span>Theme inspiré du site d'Omarchy</span>
+        <span data-i18n="footer.hosted">Hébergé sur Cloudflare Workers · Fait avec l'aide de l'IA</span>
+        <span data-i18n="footer.version">Version 4 du flasheur web (UnboundOS ABI 1.1 minimum)</span>
+        <span data-i18n-html="footer.opensource">UnboundOS est Open source et <a href="https://github.com/InformatiquePro/UnboundOS" target="_blank" rel="noopener noreferrer">son code source est sur GitHub</a>.</span>
+        <span data-i18n="footer.inspired">Thème inspiré du site d'Omarchy</span>
         <span>Charles-Elie 2026</span>
       </div>
     </footer>
 
     <script>
+      // 0. Gestionnaire de langues dynamique (charge locales.json)
+      let localesData = {};
+      let currentLang = localStorage.getItem("unbound-lang") || (navigator.language.startsWith("fr") ? "fr" : "en");
+      const langBtn = document.getElementById("lang-toggle");
+      const langLabel = document.getElementById("lang-label");
+
+      function applyLanguage(lang) {
+        if (!localesData[lang]) return;
+        currentLang = lang;
+        localStorage.setItem("unbound-lang", lang);
+        document.documentElement.setAttribute("lang", lang);
+        langLabel.textContent = lang.toUpperCase();
+
+        const dict = localesData[lang];
+
+        // Met à jour la meta description
+        const metaDesc = document.getElementById("meta-desc");
+        if (metaDesc && dict["meta.description"]) {
+          metaDesc.setAttribute("content", dict["meta.description"]);
+        }
+
+        // Textes simples
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-i18n");
+          if (!dict[key]) return;
+          // Ne pas écraser le nom d'un fichier déjà sélectionné par l'utilisateur
+          if (el.classList.contains("file-label")) {
+            const input = el.parentElement.querySelector('input[type="file"]');
+            if (input && input.files && input.files.length > 0) return;
+          }
+          el.textContent = dict[key];
+        });
+
+        // Textes contenant du HTML (balises <code> ou <a>)
+        document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+          const key = el.getAttribute("data-i18n-html");
+          if (dict[key]) el.innerHTML = dict[key];
+        });
+
+        // Infobulles (attribut title)
+        document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+          const key = el.getAttribute("data-i18n-title");
+          if (dict[key]) el.setAttribute("title", dict[key]);
+        });
+      }
+
+      fetch("./locales.json")
+        .then((res) => res.json())
+        .then((data) => {
+          localesData = data;
+          applyLanguage(currentLang);
+        })
+        .catch((err) => console.warn("Impossible de charger locales.json :", err));
+
+      langBtn.addEventListener("click", () => {
+        applyLanguage(currentLang === "fr" ? "en" : "fr");
+      });
+
       // 1. Sélecteur de thèmes façon Omarchy (touche T ou clic)
       const THEMES = [
         { id: "tokyo-night", name: "Tokyo Night" },
@@ -161,14 +245,19 @@
       window.addEventListener("keydown", (e) => {
         if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
         if (e.key.toLowerCase() === "t") applyTheme(themeIdx + 1);
+        if (e.key.toLowerCase() === "l") applyLanguage(currentLang === "fr" ? "en" : "fr");
       });
 
-      // 2. Affichage du nom de fichier sélectionné (visuel uniquement, ne touche pas usb.js)
+      // 2. Affichage du nom de fichier sélectionné
       document.querySelectorAll('.file-picker input[type="file"]').forEach((input) => {
         const label = input.parentElement.querySelector(".file-label");
-        const defaultText = label.textContent;
         input.addEventListener("change", () => {
-          label.textContent = input.files?.[0]?.name || defaultText;
+          if (input.files?.[0]?.name) {
+            label.textContent = input.files[0].name;
+          } else {
+            const key = label.getAttribute("data-i18n");
+            label.textContent = localesData[currentLang]?.[key] || label.textContent;
+          }
         });
       });
 
@@ -190,7 +279,7 @@
       });
 
       let width, height;
-      const GRID = 10; // Taille d'un pixel sur la grille
+      const GRID = 10;
       const particles = [];
 
       function resize() {

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::{Command, Font, Icon, Shape, character, color::*, draw, text_size};
 use alloc::{string::String, vec::Vec};
-use librecalc_abi::{AppHeader, Error, Key, Lang, Rect, SCREEN_COPY, setting};
+use librecalc_abi::{
+    AppHeader, Error, Key, Lang, Rect, SCREEN_COPY, ThemeEffect, ThemePalette, setting,
+};
 
 #[derive(Clone, Copy, Default)]
 pub struct Theme {
@@ -124,6 +126,9 @@ pub struct Ui {
     entrance: Option<i16>,
     failed: Option<(u32, Error)>,
     leave_exam: bool,
+    effect_focus: usize,
+    effect_started: u64,
+    effect_rect: Rect,
 }
 
 pub struct Response {
@@ -204,6 +209,33 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         } else {
             DARK
         };
+        let mut custom = [ThemePalette::default()];
+        if librecalc_abi::theme_palette(&mut custom).is_ok() {
+            let [
+                background,
+                surface,
+                track,
+                text,
+                secondary,
+                accent,
+                focus,
+                ring,
+                focus_text,
+            ] = custom[0].colors;
+            ui.theme = Theme {
+                background,
+                surface,
+                track,
+                text,
+                secondary,
+                accent,
+                focus,
+                focus_alpha: 38,
+                ring,
+                ring_alpha: 77,
+                focus_text,
+            };
+        }
         ui.now = librecalc_abi::uptime().unwrap_or(0);
         // Widgets take the keys they use, so remember whether this frame had any.
         let keys = ui.keys;
@@ -323,6 +355,18 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
                 color: ring,
                 shape,
             });
+            let mut effect = [ThemeEffect::default()];
+            if librecalc_abi::theme_effect(&mut effect).is_ok() && effect[0].kind == 1 {
+                let moved = ui.effect_focus != ui.focus && effect[0].trigger & 1 != 0;
+                let activated = effect[0].trigger & 2 != 0
+                    && (Key::OK.is_pressed(keys) || Key::EXE.is_pressed(keys));
+                if moved || activated {
+                    ui.effect_focus = ui.focus;
+                    ui.effect_started = ui.now;
+                    ui.effect_rect = rect;
+                }
+                draw_theme_effect(&mut ui, effect[0], clip);
+            }
         }
 
         let (focus, range) = match (ui.modal.take(), ui.behind) {
@@ -360,6 +404,48 @@ pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
         core::mem::swap(&mut previous, &mut ui.commands);
 
         ui.keys = next_keys(&mut ui.held, &mut repeat, ui.animating, ui.repaint_at);
+    }
+}
+
+fn draw_theme_effect(ui: &mut Ui, effect: ThemeEffect, clip: Rect) {
+    let duration = u64::from(effect.duration_ms) * 1_000;
+    let age = ui.now.saturating_sub(ui.effect_started);
+    if age >= duration || effect.count == 0 {
+        return;
+    }
+    ui.animating = true;
+    let progress = (age * 256 / duration) as i16;
+    let alpha = (255u64.saturating_sub(age * 255 / duration)) as u8;
+    let center_x = ui.effect_rect.x + ui.effect_rect.width / 2;
+    let center_y = ui.effect_rect.y + ui.effect_rect.height / 2;
+    const DIRECTIONS: [(i16, i16); 12] = [
+        (-3, -2),
+        (-1, -3),
+        (1, -3),
+        (3, -2),
+        (3, 0),
+        (3, 2),
+        (1, 3),
+        (-1, 3),
+        (-3, 2),
+        (-3, 0),
+        (2, -1),
+        (-2, 1),
+    ];
+    for &(dx, dy) in DIRECTIONS.iter().take(usize::from(effect.count)) {
+        let distance = i16::from(effect.radius) * progress / 256;
+        let rect = Rect {
+            x: center_x + dx * distance / 3,
+            y: center_y + dy * distance / 3,
+            width: 2,
+            height: 2,
+        };
+        ui.commands.push(Command {
+            rect,
+            clip,
+            color: effect.color,
+            shape: Shape::Fill { radius: 0, alpha },
+        });
     }
 }
 
@@ -875,8 +961,16 @@ impl Ui {
                     height: ((rect.y + rect.height).min(clip.y + clip.height) - top).max(0),
                 };
                 for shape in shapes {
-                    let rect = Rect { x: rect.x + shape.rect.x, y: rect.y + shape.rect.y, ..shape.rect };
-                    self.commands.push(Command { rect, clip, ..shape.clone() });
+                    let rect = Rect {
+                        x: rect.x + shape.rect.x,
+                        y: rect.y + shape.rect.y,
+                        ..shape.rect
+                    };
+                    self.commands.push(Command {
+                        rect,
+                        clip,
+                        ..shape.clone()
+                    });
                 }
             }
             _ => {}

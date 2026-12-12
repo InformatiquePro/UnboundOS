@@ -17,6 +17,9 @@ Do you have the application's .vin ready to flash? you can go to the online tool
 Are you a developer and would you like to port your app to UnboundOS? see the example app [here](https://github.com/InformatiquePro/UnboundOS/tree/dev/examples/hello-world)  
 *Note : many LibreCalc apps can be compatible, the basics being the same. However, a compatibility check remains necessary.*
 
+## Themes
+You can flash themes for UnboundOS—provided they are in .theme format—using the [web-based flasher](https://unboundos.charles-elie.fr/).  
+Do you want to create your own theme? See the example and learn how to build one [here](https://github.com/InformatiquePro/UnboundOS/tree/dev/themes).  
 
 ## NWA
 UnboundOS is now compatible with NWA with some bugs, and a long transfer but it works now!  

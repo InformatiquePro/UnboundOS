@@ -1,5 +1,5 @@
-const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa292, get: [1, 2, 3, 4], transferBlock: 5, app: 0x10, script: 0x11, nwa: 0x12, nwaPlace: 0x13, files: 0x14, appFast: 0x15, filesFast: 0x16 });
-const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée", 16: "NWA · stockage occupé ou insuffisant", 17: "NWA · ELF ou relocation invalide", 18: "NWA · symbole non supporté", 19: "NWA · mémoire RAM insuffisante", 20: "NWA · écriture Flash échouée", 21: "NWA · débordement d’adresse", 22: "NWA · emplacement réservé" });
+const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa292, get: [1, 2, 3, 4], transferBlock: 5, app: 0x10, script: 0x11, nwa: 0x12, nwaPlace: 0x13, files: 0x14, appFast: 0x15, filesFast: 0x16, initTheme: 0x17, theme: 0x18, themeFast: 0x19 });
+const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée", 16: "NWA · stockage occupé ou insuffisant", 17: "NWA · ELF ou relocation invalide", 18: "NWA · symbole non supporté", 19: "NWA · mémoire RAM insuffisante", 20: "NWA · écriture Flash échouée", 21: "NWA · débordement d’adresse", 22: "NWA · emplacement réservé", 23: "Thème · emplacement réservé", 24: "Thème · espace insuffisant", 25: "Thème · bundle invalide" });
 const $ = (id) => document.getElementById(id);
 let device = null;
 let endpoints = null;
@@ -10,7 +10,7 @@ function setNotice(message, error = false) { $("notice").textContent = message; 
 function setProgress(percent, label) { $("progress").value = percent; $("progress-percent").textContent = `${percent} %`; $("progress-label").textContent = label; }
 function parseAddress(value) { const address = Number(value); return Number.isSafeInteger(address) ? address : null; }
 function selectedFile(id) { return $(id).files?.[0] ?? null; }
-function updateButtons() { const connected = Boolean(device); $("send-app").disabled = !(connected && selectedFile("app-file")); $("send-script").disabled = !(connected && selectedFile("script-file")); $("send-nwa").disabled = !(connected && selectedFile("nwa-file")); }
+function updateButtons() { const connected = Boolean(device); $("send-app").disabled = !(connected && selectedFile("app-file")); $("send-script").disabled = !(connected && selectedFile("script-file")); $("send-nwa").disabled = !(connected && selectedFile("nwa-file")); $("send-theme").disabled = !(connected && selectedFile("theme-file")); }
 
 async function connect() {
   if (!navigator.usb) throw new Error("WebUSB n’est pas disponible. Utilisez Chrome ou Chromium en HTTPS.");
@@ -65,7 +65,7 @@ async function sendPayload(command, address, payload, label) {
   if (!device || !endpoints) throw new Error("Connectez d’abord la calculatrice.");
   const maxPacketSize = endpoints.outPacketSize;
   if (!Number.isInteger(maxPacketSize) || maxPacketSize < 1 || maxPacketSize > 64) throw new Error(`Taille USB OUT inattendue : ${maxPacketSize} octets. Reflashez d’abord un kernel Full-Speed.`);
-  const fastCommand = command === USB.app ? USB.appFast : command === USB.files ? USB.filesFast : null;
+  const fastCommand = command === USB.app ? USB.appFast : command === USB.files ? USB.filesFast : command === USB.theme ? USB.themeFast : null;
   const useFastTransfer = fastCommand !== null && transferBlockSize > maxPacketSize;
   const blockSize = useFastTransfer ? transferBlockSize : maxPacketSize;
   const transferCommand = useFastTransfer ? fastCommand : command;
@@ -124,6 +124,24 @@ async function requestNwaPlacement(length) {
   log(`NWA · emplacement réservé à 0x${address.toString(16).padStart(8, "0")}`);
   return address;
 }
+async function requestThemePlacement(length) {
+  if (!device || !endpoints) throw new Error("Connectez d’abord la calculatrice.");
+  const packet = makeHeader(USB.initTheme, 0, length);
+  setProgress(0, "Thème · recherche d’un emplacement Flash");
+  log(`Thème · INIT_THEME pour ${length.toLocaleString("fr-FR")} octets`);
+  const result = await usbStep(device.transferOut(endpoints.outEndpoint, packet), "Thème · réservation");
+  if (result.status !== "ok") throw new Error("La demande d’emplacement du thème a été interrompue.");
+  const received = await usbStep(device.transferIn(endpoints.inEndpoint, 1), "Thème · ACK réservation");
+  const receivedStatus = received.data?.getUint8(0);
+  if (receivedStatus !== 5) throw new Error(STATUS[receivedStatus] ?? `Statut USB ${receivedStatus}.`);
+  const completion = await usbStep(device.transferIn(endpoints.inEndpoint, 5), "Thème · emplacement");
+  if (!completion.data || completion.data.byteLength < 5) throw new Error("Réponse d’emplacement du thème incomplète.");
+  const completionStatus = completion.data.getUint8(0);
+  if (completionStatus !== 23) throw new Error(STATUS[completionStatus] ?? `Statut USB ${completionStatus}.`);
+  const address = completion.data.getUint32(1, true);
+  log(`Thème · emplacement réservé à 0x${address.toString(16).padStart(8, "0")}`);
+  return address;
+}
 function join(first, second) { const result = new Uint8Array(first.byteLength + second.byteLength); result.set(first); result.set(second, first.byteLength); return result; }
 function confirmWrite(label) { return window.confirm(`${label}\n\nL’écriture vise uniquement la Flash externe. Continuer ?`); }
 
@@ -148,7 +166,17 @@ async function sendNwa() {
     await sendPayload(USB.files, address, data, "NWA");
   }
 }
+async function sendTheme() {
+  const file = selectedFile("theme-file"); if (!file) throw new Error("Choisissez un fichier .theme.");
+  const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); const view = new DataView(data);
+  if (bytes.length < 128 || new TextDecoder().decode(bytes.slice(0, 4)) !== "LCTH" || view.getUint16(4, true) !== 1 || view.getUint16(6, true) !== 128 || view.getUint32(8, true) !== bytes.length) throw new Error("Le bundle .theme est invalide ou utilise une version non supportée.");
+  if (data.byteLength > 0x10000) throw new Error("Ce thème dépasse la limite de 64 KiB du format LCTH v1.");
+  if (confirmWrite("Installer ce thème ?")) {
+    const address = await requestThemePlacement(data.byteLength);
+    await sendPayload(USB.theme, address, data, "Thème");
+  }
+}
 
 async function run(action) { try { await action(); } catch (error) { const message = error instanceof Error ? error.message : "Opération impossible."; setNotice(message, true); $("progress-label").textContent = "Transfert interrompu"; log(message); } }
-$("connect").addEventListener("click", () => run(connect)); $("send-app").addEventListener("click", () => run(sendApp)); $("send-script").addEventListener("click", () => run(sendScript)); $("send-nwa").addEventListener("click", () => run(sendNwa));
-["app-file", "script-file", "nwa-file"].forEach((id) => $(id).addEventListener("change", updateButtons));
+$("connect").addEventListener("click", () => run(connect)); $("send-app").addEventListener("click", () => run(sendApp)); $("send-script").addEventListener("click", () => run(sendScript)); $("send-nwa").addEventListener("click", () => run(sendNwa)); $("send-theme").addEventListener("click", () => run(sendTheme));
+["app-file", "script-file", "nwa-file", "theme-file"].forEach((id) => $(id).addEventListener("change", updateButtons));

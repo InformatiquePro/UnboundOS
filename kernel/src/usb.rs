@@ -33,6 +33,9 @@ const SEND_NWA_PLACE: u8 = 0x13;
 const SEND_FILES: u8 = 0x14;
 const SEND_APP_FAST: u8 = 0x15;
 const SEND_FILES_FAST: u8 = 0x16;
+const INIT_THEME: u8 = 0x17;
+const SEND_THEME: u8 = 0x18;
+const SEND_THEME_FAST: u8 = 0x19;
 
 const STATUS_OK: u8 = 0;
 const STATUS_INVALID: u8 = 1;
@@ -56,6 +59,9 @@ const STATUS_NWA_MEMORY: u8 = 19;
 const STATUS_NWA_FLASH: u8 = 20;
 const STATUS_NWA_OVERFLOW: u8 = 21;
 const STATUS_NWA_PLACE: u8 = 22;
+const STATUS_THEME_PLACE: u8 = 23;
+const STATUS_THEME_STORAGE: u8 = 24;
+const STATUS_THEME_INVALID: u8 = 25;
 // The H725 is using its internal Full-Speed PHY (HS peripheral, FS bus).
 // Bulk endpoints on a Full-Speed bus are limited to 64 bytes.
 const MAX_PACKET: usize = 64;
@@ -75,6 +81,7 @@ static DEVICE: Mutex<RefCell<Option<Device>>> = Mutex::new(RefCell::new(None));
 static WORK: Mutex<RefCell<Option<Packet>>> = Mutex::new(RefCell::new(None));
 static TRANSFER: Mutex<RefCell<Transfer>> = Mutex::new(RefCell::new(Transfer::new()));
 static NWA_RESERVATION: Mutex<RefCell<Option<NwaReservation>>> = Mutex::new(RefCell::new(None));
+static THEME_RESERVATION: Mutex<RefCell<Option<ThemeReservation>>> = Mutex::new(RefCell::new(None));
 static RESPONSE: Mutex<RefCell<Option<Response>>> = Mutex::new(RefCell::new(None));
 
 pub fn init() {
@@ -186,7 +193,7 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
         match request {
             GET_VER => Some(env!("CARGO_PKG_VERSION").as_bytes()),
             GET_OS => Some(b"UnboundOS"),
-            GET_ABI => Some(b"1.1-Unbound"),
+            GET_ABI => Some(b"1.2-Unbound"),
             GET_HARDWARE => Some(b"Numworks N0120"),
             GET_TRANSFER_BLOCK => Some(b"256"),
             _ => None,
@@ -194,18 +201,22 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
     }
 
     fn queue_legacy_packet(&self, length: usize) {
-        let mut packet = Packet { data: [0; TRANSFER_BLOCK], length };
+        let mut packet = Packet {
+            data: [0; TRANSFER_BLOCK],
+            length,
+        };
         packet.data[..length].copy_from_slice(&self.usb_packet[..length]);
         cortex_m::interrupt::free(|cs| {
             WORK.borrow(cs).replace(Some(packet));
-            RESPONSE.borrow(cs).replace(Some(Response::status(STATUS_RECEIVED)));
+            RESPONSE
+                .borrow(cs)
+                .replace(Some(Response::status(STATUS_RECEIVED)));
         });
     }
 
     fn begin_fast_block(&mut self, length: usize) {
-        let payload_length = (length >= 9).then(|| {
-            u32::from_le_bytes(self.usb_packet[5..9].try_into().unwrap()) as usize
-        });
+        let payload_length = (length >= 9)
+            .then(|| u32::from_le_bytes(self.usb_packet[5..9].try_into().unwrap()) as usize);
         self.fast_remaining = Some(
             payload_length
                 .and_then(|payload| payload.checked_add(9))
@@ -229,7 +240,10 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
             return;
         }
 
-        let mut packet = Packet { data: [0; TRANSFER_BLOCK], length: self.block_len };
+        let mut packet = Packet {
+            data: [0; TRANSFER_BLOCK],
+            length: self.block_len,
+        };
         packet.data[..self.block_len].copy_from_slice(&self.block[..self.block_len]);
         cortex_m::interrupt::free(|cs| WORK.borrow(cs).replace(Some(packet)));
         self.block_len = 0;
@@ -251,6 +265,12 @@ struct NwaReservation {
 }
 
 #[derive(Clone, Copy)]
+struct ThemeReservation {
+    slot: u32,
+    length: u32,
+}
+
+#[derive(Clone, Copy)]
 struct Response {
     data: [u8; 5],
     length: usize,
@@ -258,12 +278,18 @@ struct Response {
 
 impl Response {
     const fn status(status: u8) -> Self {
-        Self { data: [status, 0, 0, 0, 0], length: 1 }
+        Self {
+            data: [status, 0, 0, 0, 0],
+            length: 1,
+        }
     }
 
-    const fn placement(slot: u32) -> Self {
+    const fn placement(status: u8, slot: u32) -> Self {
         let address = slot.to_le_bytes();
-        Self { data: [STATUS_NWA_PLACE, address[0], address[1], address[2], address[3]], length: 5 }
+        Self {
+            data: [status, address[0], address[1], address[2], address[3]],
+            length: 5,
+        }
     }
 }
 
@@ -276,6 +302,7 @@ struct Transfer {
     page: [u8; PAGE_SIZE],
     page_len: usize,
     nwa_slot: Option<u32>,
+    theme_slot: Option<u32>,
 }
 
 impl Transfer {
@@ -289,13 +316,15 @@ impl Transfer {
             page: [0; PAGE_SIZE],
             page_len: 0,
             nwa_slot: None,
+            theme_slot: None,
         }
     }
 
     fn begin(
         &mut self,
         packet: &[u8],
-        reservation: &mut Option<NwaReservation>,
+        nwa_reservation: &mut Option<NwaReservation>,
+        theme_reservation: &mut Option<ThemeReservation>,
     ) -> Result<usize, u8> {
         if packet.len() < 9 || self.command.is_some() {
             return Err(STATUS_INVALID);
@@ -303,6 +332,7 @@ impl Transfer {
         let command = match packet[0] {
             SEND_APP_FAST => SEND_APP,
             SEND_FILES_FAST => SEND_FILES,
+            SEND_THEME_FAST => SEND_THEME,
             command => command,
         };
         let address = u32::from_le_bytes(packet[1..5].try_into().unwrap());
@@ -318,11 +348,14 @@ impl Transfer {
                     && address.is_multiple_of(SECTOR_SIZE) => {}
             SEND_SCRIPT => return Err(STATUS_UNSUPPORTED),
             SEND_NWA_PLACE if address == 0 => {
-                if reservation.is_some() || length > librecalc_abi::NWA_END - librecalc_abi::NWA_START {
+                if nwa_reservation.is_some()
+                    || theme_reservation.is_some()
+                    || length > librecalc_abi::NWA_END - librecalc_abi::NWA_START
+                {
                     return Err(STATUS_NWA_STORAGE);
                 }
                 let slot = crate::nwa::reserve(length).ok_or(STATUS_NWA_STORAGE)?;
-                *reservation = Some(NwaReservation { slot, length });
+                *nwa_reservation = Some(NwaReservation { slot, length });
                 self.command = Some(command);
                 self.address = slot;
                 self.remaining = 0;
@@ -330,15 +363,50 @@ impl Transfer {
                 self.header_checked = true;
                 self.page_len = 0;
                 self.nwa_slot = Some(slot);
+                self.theme_slot = None;
                 return Ok(9);
             }
-            SEND_FILES if reservation.is_some_and(|reserved| {
-                reserved.slot == address && reserved.length == length
-            }) => {
+            SEND_FILES
+                if nwa_reservation.is_some_and(|reserved| {
+                    reserved.slot == address && reserved.length == length
+                }) =>
+            {
                 self.nwa_slot = Some(address);
                 self.address = address + NWA_RECORD_SIZE;
             }
-            SEND_NWA if address == 0 && length <= librecalc_abi::NWA_END - librecalc_abi::NWA_START => {
+            INIT_THEME if address == 0 => {
+                if nwa_reservation.is_some()
+                    || theme_reservation.is_some()
+                    || length > librecalc_abi::NWA_END - librecalc_abi::NWA_START
+                {
+                    return Err(STATUS_THEME_STORAGE);
+                }
+                let slot = crate::theme::reserve(length).ok_or(STATUS_THEME_STORAGE)?;
+                *theme_reservation = Some(ThemeReservation { slot, length });
+                self.command = Some(command);
+                self.address = slot;
+                self.remaining = 0;
+                self.erased = None;
+                self.header_checked = true;
+                self.page_len = 0;
+                self.nwa_slot = None;
+                self.theme_slot = Some(slot);
+                return Ok(9);
+            }
+            SEND_THEME
+                if theme_reservation.is_some_and(|reserved| {
+                    reserved.slot == address && reserved.length == length
+                }) =>
+            {
+                self.theme_slot = Some(address);
+                self.address = address;
+            }
+            SEND_NWA
+                if address == 0 && length <= librecalc_abi::NWA_END - librecalc_abi::NWA_START =>
+            {
+                if nwa_reservation.is_some() || theme_reservation.is_some() {
+                    return Err(STATUS_NWA_STORAGE);
+                }
                 let slot = crate::nwa::reserve(length).ok_or(STATUS_NWA_STORAGE)?;
                 self.nwa_slot = Some(slot);
                 self.address = slot + NWA_RECORD_SIZE;
@@ -349,15 +417,18 @@ impl Transfer {
             return Err(STATUS_INVALID);
         }
         self.command = Some(command);
-        if command != SEND_NWA && command != SEND_FILES {
+        if !matches!(command, SEND_NWA | SEND_FILES | SEND_THEME) {
             self.address = address;
         }
         self.remaining = length;
         self.erased = None;
         self.header_checked = false;
         self.page_len = 0;
-        if command != SEND_NWA && command != SEND_FILES {
+        if !matches!(command, SEND_NWA | SEND_FILES) {
             self.nwa_slot = None;
+        }
+        if command != SEND_THEME {
+            self.theme_slot = None;
         }
         if command == SEND_NWA {
             // reserve() above filled this field; keep it only for this transfer.
@@ -372,8 +443,12 @@ fn status(status: u8) {
     NVIC::pend(Interrupt::OTG_HS);
 }
 
-fn placement_status(slot: u32) {
-    cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).replace(Some(Response::placement(slot))));
+fn placement_status(code: u8, slot: u32) {
+    cortex_m::interrupt::free(|cs| {
+        RESPONSE
+            .borrow(cs)
+            .replace(Some(Response::placement(code, slot)))
+    });
     NVIC::pend(Interrupt::OTG_HS);
 }
 
@@ -381,10 +456,11 @@ fn placement_status(slot: u32) {
 fn process_packet(packet: &Packet) {
     let Ok(offset) = cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
-        let mut reservation = NWA_RESERVATION.borrow(cs).borrow_mut();
+        let mut nwa = NWA_RESERVATION.borrow(cs).borrow_mut();
+        let mut theme = THEME_RESERVATION.borrow(cs).borrow_mut();
         match transfer.command {
             Some(_) => Ok(0),
-            None => transfer.begin(&packet.data[..packet.length], &mut reservation),
+            None => transfer.begin(&packet.data[..packet.length], &mut nwa, &mut theme),
         }
     })
     .map_err(|error| {
@@ -394,18 +470,27 @@ fn process_packet(packet: &Packet) {
     };
     let placement = cortex_m::interrupt::free(|cs| {
         let transfer = TRANSFER.borrow(cs).borrow();
-        (transfer.command == Some(SEND_NWA_PLACE), transfer.nwa_slot)
+        let code = match transfer.command {
+            Some(SEND_NWA_PLACE) => Some(STATUS_NWA_PLACE),
+            Some(INIT_THEME) => Some(STATUS_THEME_PLACE),
+            _ => None,
+        };
+        (code, transfer.nwa_slot.or(transfer.theme_slot))
     });
-    if placement.0 {
+    if let Some(code) = placement.0 {
         if packet.length != offset {
             fail_transfer(STATUS_INVALID);
             return;
         }
         cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
         if let Some(slot) = placement.1 {
-            placement_status(slot);
+            placement_status(code, slot);
         } else {
-            fail_transfer(STATUS_NWA_STORAGE);
+            fail_transfer(if code == STATUS_THEME_PLACE {
+                STATUS_THEME_STORAGE
+            } else {
+                STATUS_NWA_STORAGE
+            });
         }
         return;
     }
@@ -431,6 +516,12 @@ fn process_packet(packet: &Packet) {
                         && data[5] == 1
                         && u16::from_le_bytes(data[16..18].try_into().unwrap()) == 1
                         && u16::from_le_bytes(data[18..20].try_into().unwrap()) == 40
+                }
+                Some(SEND_THEME) => {
+                    data.len() >= 8
+                        && &data[..4] == b"LCTH"
+                        && u16::from_le_bytes(data[4..6].try_into().unwrap()) == 1
+                        && u16::from_le_bytes(data[6..8].try_into().unwrap()) == 128
                 }
                 _ => false,
             };
@@ -478,7 +569,12 @@ fn process_packet(packet: &Packet) {
     }
     let finalize = cortex_m::interrupt::free(|cs| {
         let transfer = TRANSFER.borrow(cs).borrow();
-        (transfer.remaining == 0, transfer.command, transfer.nwa_slot)
+        (
+            transfer.remaining == 0,
+            transfer.command,
+            transfer.nwa_slot,
+            transfer.theme_slot,
+        )
     });
     if finalize.0 && matches!(finalize.1, Some(SEND_NWA | SEND_FILES)) {
         if let Some(slot) = finalize.2 {
@@ -488,6 +584,19 @@ fn process_packet(packet: &Packet) {
             }
         }
         cortex_m::interrupt::free(|cs| NWA_RESERVATION.borrow(cs).replace(None));
+    }
+    if finalize.0 && finalize.1 == Some(SEND_THEME) {
+        let reservation = cortex_m::interrupt::free(|cs| *THEME_RESERVATION.borrow(cs).borrow());
+        let Some(reserved) = reservation.filter(|reserved| Some(reserved.slot) == finalize.3)
+        else {
+            fail_transfer(STATUS_THEME_INVALID);
+            return;
+        };
+        if crate::theme::finalize(reserved.slot, reserved.length).is_err() {
+            fail_transfer(STATUS_THEME_INVALID);
+            return;
+        }
+        cortex_m::interrupt::free(|cs| THEME_RESERVATION.borrow(cs).replace(None));
     }
     cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
@@ -525,9 +634,7 @@ fn finalize_length(slot: u32) -> u32 {
 fn flush_page() -> Result<(), u8> {
     let (page_address, page_len, sector, erase) = cortex_m::interrupt::free(|cs| {
         let transfer = TRANSFER.borrow(cs).borrow();
-        let page_address = transfer
-            .address
-            .checked_sub(transfer.page_len as u32);
+        let page_address = transfer.address.checked_sub(transfer.page_len as u32);
         let sector = page_address.map(|address| address & !(SECTOR_SIZE - 1));
         (
             page_address,
@@ -578,8 +685,12 @@ fn fail_transfer(error: u8) {
         if matches!(transfer.command, Some(SEND_NWA | SEND_FILES)) {
             NWA_RESERVATION.borrow(cs).replace(None);
         }
+        if matches!(transfer.command, Some(INIT_THEME | SEND_THEME)) {
+            THEME_RESERVATION.borrow(cs).replace(None);
+        }
         transfer.command = None;
         transfer.nwa_slot = None;
+        transfer.theme_slot = None;
     });
     status(error);
 }
@@ -608,7 +719,9 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
 
     fn poll(&mut self) {
         if self.response_len == 0 {
-            if let Some(response) = cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).borrow_mut().take()) {
+            if let Some(response) =
+                cortex_m::interrupt::free(|cs| RESPONSE.borrow(cs).borrow_mut().take())
+            {
                 self.response = response.data;
                 self.response_len = response.length;
             }
@@ -628,7 +741,10 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
             Ok(length) => {
                 let starts_fast = self.fast_remaining.is_none()
                     && length != 0
-                    && matches!(self.usb_packet[0], SEND_APP_FAST | SEND_FILES_FAST);
+                    && matches!(
+                        self.usb_packet[0],
+                        SEND_APP_FAST | SEND_FILES_FAST | SEND_THEME_FAST
+                    );
                 if starts_fast {
                     self.begin_fast_block(length);
                 }
@@ -639,7 +755,7 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
                 }
             }
             Err(UsbError::WouldBlock) => {}
-        Err(_) => status(STATUS_INVALID),
+            Err(_) => status(STATUS_INVALID),
         }
     }
 
@@ -647,6 +763,7 @@ impl<B: UsbBusTrait> UsbClass<B> for Protocol<'_, B> {
         cortex_m::interrupt::free(|cs| {
             TRANSFER.borrow(cs).replace(Transfer::new());
             NWA_RESERVATION.borrow(cs).replace(None);
+            THEME_RESERVATION.borrow(cs).replace(None);
             WORK.borrow(cs).replace(None);
             RESPONSE.borrow(cs).replace(None);
         });

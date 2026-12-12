@@ -11,7 +11,7 @@ macro_rules! syscall_definitions {
                 copy(env!("CARGO_PKG_VERSION"), buffer)
             }
             0x01 => fn abi_version(buffer: &mut [u8]) -> &str {
-                copy("1.1-Unbound", buffer)
+                copy("1.2-Unbound", buffer)
             }
             0x02 => fn reset() -> () {
                 n0120_hardware::reset()
@@ -66,6 +66,27 @@ macro_rules! syscall_definitions {
             }
             0x19 => fn nwa_current() -> u32 {
                 Ok(crate::process::nwa_current().unwrap_or(0))
+            }
+            0x27 => fn theme_list(headers: &mut [$crate::ThemeInfo]) -> u32 {
+                Ok(crate::theme::list(headers))
+            }
+            0x28 => fn theme_select(address: u32) -> () {
+                crate::theme::select(owner, address)
+            }
+            0x29 => fn theme_delete(address: u32) -> () {
+                crate::theme::delete(owner, address)
+            }
+            0x2A => fn theme_palette(palette: &mut [$crate::ThemePalette]) -> u32 {
+                let palette = palette.first_mut().ok_or(Error::EINVAL)?;
+                crate::theme::palette(palette)
+            }
+            0x2B => fn theme_icon(name: &[u8], icon: &mut [$crate::ThemeIcon]) -> u32 {
+                let icon = icon.first_mut().ok_or(Error::EINVAL)?;
+                crate::theme::icon(name, icon)
+            }
+            0x2C => fn theme_effect(effect: &mut [$crate::ThemeEffect]) -> u32 {
+                let effect = effect.first_mut().ok_or(Error::EINVAL)?;
+                crate::theme::effect(effect)
             }
             0x26 => fn nwa_last_fault(info: &mut [$crate::NwaFault]) -> u32 {
                 let info = info.first_mut().ok_or(Error::EINVAL)?;
@@ -152,7 +173,9 @@ macro_rules! syscall_definitions {
                 Ok(crate::settings::get(key))
             }
             0x51 => fn set_setting(key: u32, value: u32) -> () {
-                if key == librecalc_abi::setting::EXAM_MODE {
+                if key == librecalc_abi::setting::EXAM_MODE
+                    || key == librecalc_abi::setting::ACTIVE_THEME
+                {
                     return Err(Error::EACCES);
                 }
                 crate::settings::set(key, value)?;

@@ -29,6 +29,40 @@ pub const SETTINGS: u32 = 0x903F_0000;
 pub const NWA_START: u32 = 0x9021_0000;
 pub const NWA_END: u32 = 0x9080_0000;
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ThemeInfo {
+    pub address: u32,
+    pub size: u32,
+    pub name: [u8; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ThemePalette {
+    pub colors: [u16; 9],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ThemeIcon {
+    pub address: u32,
+    pub length: u32,
+    pub width: u16,
+    pub height: u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ThemeEffect {
+    pub kind: u8,
+    pub trigger: u8,
+    pub count: u8,
+    pub radius: u8,
+    pub duration_ms: u16,
+    pub color: u16,
+}
+
 pub mod setting {
     /// 0 = Sombre, 1 = Clair
     pub const THEME: u32 = 0;
@@ -52,7 +86,9 @@ pub mod setting {
     pub const EXAM_MODE: u32 = 9;
     /// Dernière heure réglée : (heures << 16) | (minutes << 8) | secondes
     pub const TIME: u32 = 10;
-    pub const COUNT: usize = 11;
+    /// Address of the active custom theme, or 0 for the built-in light/dark theme.
+    pub const ACTIVE_THEME: u32 = 11;
+    pub const COUNT: usize = 12;
 }
 
 crate::syscall_definitions!(app_calls);
