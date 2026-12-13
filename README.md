@@ -3,6 +3,9 @@
 UnboundOS is an experimental, independent operating system project for the
 NumWorks N0120 calculator.
 UnboundOS is a fork from LibreCalc
+
+
+
 ## Installation
 
 For installation, you have several options: using the DFU vulnerabilities in the NumWorks recovery mode, or switching the N0120's STM32H7 microcontroller to RDP 0 mode.  
@@ -19,7 +22,10 @@ Are you a developer and would you like to port your app to UnboundOS? see the ex
 
 ## Themes
 You can flash themes for UnboundOS—provided they are in .theme format—using the [web-based flasher](https://unboundos.charles-elie.fr/).  
-Do you want to create your own theme? See the example and learn how to build one [here](https://github.com/InformatiquePro/UnboundOS/tree/dev/themes).  
+Do you want to create your own theme? 
+Do you want to create your themes graphically? You can try out the [web-based editor](https://unboundos.charles-elie.fr/editor/). It requires Firefox, and you must enable `dom.webgpu.enabled` as well as `gfx.webrender.all` (You can enable this in about:config).  
+
+If you want to create and dev your theme, see the example and learn how to build one [here](https://github.com/InformatiquePro/UnboundOS/tree/dev/themes).  
 
 ## NWA
 UnboundOS is now compatible with NWA with some bugs, and a long transfer but it works now!  
