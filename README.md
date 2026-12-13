@@ -23,7 +23,9 @@ Are you a developer and would you like to port your app to UnboundOS? see the ex
 ## Themes
 You can flash themes for UnboundOS—provided they are in .theme format—using the [web-based flasher](https://unboundos.charles-elie.fr/).  
 Do you want to create your own theme? 
-Do you want to create your themes graphically? You can try out the [web-based editor](https://unboundos.charles-elie.fr/editor/). It requires Firefox, and you must enable `dom.webgpu.enabled` as well as `gfx.webrender.all` (You can enable this in about:config).  
+Do you want to create your themes graphically? You can try out the [web-based editor](https://unboundos.charles-elie.fr/editor/).  
+If you are using Firefox, you must enable `dom.webgpu.enabled` as well as `gfx.webrender.all` (You can enable this in about:config).  
+If you are using Chromium-based navigator, you must enable `enable-vulkan`, `pdf-use-skia-renderer` and `skia-graphite` (You can enable this in chrome://flags).  
 
 If you want to create and dev your theme, see the example and learn how to build one [here](https://github.com/InformatiquePro/UnboundOS/tree/dev/themes).  
 
