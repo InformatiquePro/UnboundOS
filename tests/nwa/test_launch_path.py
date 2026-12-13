@@ -59,7 +59,7 @@ def parse_elf(path: Path) -> tuple[bytes, list[tuple[int, ...]]]:
     )
     if (kind, machine, shentsize) != (1, 40, 40):
         raise AssertionError(f"{path.name}: unsupported ELF layout")
-    if shoff < 52 or shnum == 0 or shnum > 512 or shstrndx >= shnum:
+    if shoff < 52 or shnum == 0 or shstrndx >= shnum:
         raise AssertionError(f"{path.name}: invalid section table")
     end = shoff + shentsize * shnum
     if end > len(data):
@@ -71,7 +71,7 @@ def parse_elf(path: Path) -> tuple[bytes, list[tuple[int, ...]]]:
 
 
 def section_layout(sections: list[tuple[int, ...]]) -> list[int]:
-    bases = [0] * 512
+    bases = [0] * len(sections)
     offset = 0
     for index, section in enumerate(sections):
         kind, flags, size, alignment = section[1], section[2], section[5], max(section[8], 1)
@@ -217,6 +217,8 @@ def sector_rebuild_order(data: bytes, sections: list[tuple[int, ...]]) -> list[i
         if section[1] != 9:
             continue
         target = sections[section[7]]
+        if not target[2] & 2:
+            continue
         metadata = set(range(
             (PAYLOAD_OFFSET + section[4]) // SECTOR,
             (PAYLOAD_OFFSET + section[4] + section[5] - 1) // SECTOR + 1,
@@ -333,6 +335,8 @@ class NwaLaunchPathTests(unittest.TestCase):
                 if relocation[1] != 9:
                     continue
                 target_section = sections[relocation[7]]
+                if not target_section[2] & 2:
+                    continue
                 symbol_section = sections[relocation[6]]
                 for offset in range(relocation[4], relocation[4] + relocation[5], 8):
                     relocation_offset, info = struct.unpack_from("<II", data, offset)

@@ -21,12 +21,15 @@ const SHT_STRTAB: u32 = 3;
 const SHT_NOBITS: u32 = 8;
 const SHT_REL: u32 = 9;
 const SHF_WRITE: u32 = 1;
+const SHF_ALLOC: u32 = 2;
 const SHN_UNDEF: u16 = 0;
 const R_ARM_ABS32: u8 = 2;
 const R_ARM_REL32: u8 = 3;
 const R_ARM_THM_CALL: u8 = 10;
 const R_ARM_THM_JUMP24: u8 = 30;
 const R_ARM_PREL31: u8 = 42;
+const R_ARM_THM_MOVW_ABS_NC: u8 = 47;
+const R_ARM_THM_MOVT_ABS: u8 = 48;
 const STB_WEAK: u8 = 2;
 const STT_FUNC: u8 = 2;
 const NWA_RAM_BASE: u32 = 0x2402_7000;
@@ -35,7 +38,6 @@ const NWA_SHIM_DATA_SIZE: u32 = 0x500;
 const NWA_SHIM_DATA: u32 = NWA_RAM_END - NWA_SHIM_DATA_SIZE;
 const NWA_EXTERNAL_DATA: u32 = NWA_SHIM_DATA + 0x200;
 const NWA_EXTERNAL_DATA_SIZE: u32 = 0;
-const MAX_SECTIONS: usize = 512;
 const FLASH_SECTOR_SIZE: usize = 0x1_0000;
 
 #[repr(C)]
@@ -121,6 +123,7 @@ fn align_ram_offset(offset: u32, alignment: u32) -> Result<u32, Error> {
         .ok_or(Error::EOVERFLOW)
 }
 
+mod encoding;
 mod format;
 mod relocation;
 mod runtime;

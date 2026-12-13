@@ -23,7 +23,7 @@ SECTOR = 0x1_0000
 RAM_BASE = 0x2402_7000
 RAM_END = 0x2405_0000
 SHIM_DATA = RAM_END - 0x500
-RELOCS = {2, 3, 10, 30, 42}
+RELOCS = {2, 3, 10, 30, 42, 47, 48}
 
 
 def parse_elf(data: bytes) -> list[tuple[int, ...]] | None:
@@ -37,7 +37,7 @@ def parse_elf(data: bytes) -> list[tuple[int, ...]] | None:
         return None
     if (kind, machine, ehsize, phoff, phentsize, phnum, shentsize) != (1, 40, 52, 0, 0, 0, 40):
         return None
-    if not shnum or shnum > 512 or shstrndx >= shnum:
+    if not shnum or shstrndx >= shnum:
         return None
     end = shoff + shentsize * shnum
     if shoff < 52 or end > len(data):
@@ -49,7 +49,7 @@ def parse_elf(data: bytes) -> list[tuple[int, ...]] | None:
 
 
 def section_layout(sections: list[tuple[int, ...]]) -> list[int]:
-    bases = [0] * 512
+    bases = [0] * len(sections)
     offset = 0
     for index, section in enumerate(sections):
         kind, flags, size, alignment = section[1], section[2], section[5], max(section[8], 1)
@@ -87,7 +87,7 @@ def validate_relocation_tables(data: bytes, sections: list[tuple[int, ...]]) -> 
         target = sections[section[7]]
         for rel_offset in range(offset, offset + size, 8):
             relocation, info = struct.unpack_from("<II", data, rel_offset)
-            if info & 0xFF not in RELOCS:
+            if target[2] & 2 and info & 0xFF not in RELOCS:
                 raise AssertionError(f"unsupported relocation {info & 0xFF}")
             if info >> 8 >= symbol_count:
                 raise AssertionError("relocation references a missing symbol")
@@ -99,7 +99,7 @@ class NwaDriverBench(unittest.TestCase):
     def test_driver_is_split_into_bounded_modules(self):
         modules = sorted(DRIVER.glob("*.rs"))
         self.assertEqual({path.name for path in modules},
-                         {"mod.rs", "format.rs", "relocation.rs", "runtime.rs", "storage.rs", "shims.rs"})
+                         {"mod.rs", "encoding.rs", "format.rs", "relocation.rs", "runtime.rs", "storage.rs", "shims.rs"})
         self.assertLessEqual(sum(path.stat().st_size for path in modules), 55_000)
         for path in modules:
             self.assertLessEqual(len(path.read_text().splitlines()), 400, path.name)
@@ -151,6 +151,8 @@ class NwaDriverBench(unittest.TestCase):
                 if section[1] != 9:
                     continue
                 target = sections[section[7]]
+                if not target[2] & 2:
+                    continue
                 metadata_sectors = set(range(
                     (0x100 + section[4]) // SECTOR,
                     (0x100 + section[4] + section[5] - 1) // SECTOR + 1,
@@ -253,6 +255,8 @@ class NwaDriverBench(unittest.TestCase):
                 if section[1] != 9:
                     continue
                 target = sections[section[7]]
+                if not target[2] & 2:
+                    continue
                 for offset in range(section[4], section[4] + section[5], 8):
                     relocation, info = struct.unpack_from("<II", data, offset)
                     if info & 0xFF != 2:

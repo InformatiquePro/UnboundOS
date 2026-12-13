@@ -12,7 +12,7 @@ NWA_START = 0x9021_0000
 NWA_END = 0x9080_0000
 SETTINGS = 0x903F_0000
 SECTOR = 0x1_0000
-RELOCS = {2, 3, 10, 30, 42}
+RELOCS = {2, 3, 10, 30, 42, 47, 48}
 RAM_BASE = 0x2402_7000
 RAM_END = 0x2405_0000
 RAM_HEAP_END = RAM_END - 0x500
@@ -124,7 +124,7 @@ def symbols(data: bytes, sections: list[tuple[int, ...]]) -> tuple[list[tuple[by
 
 
 def section_layout(sections: list[tuple[int, ...]]) -> list[int]:
-    bases = [0] * 512
+    bases = [0] * len(sections)
     ram_offset = 0
     for index, section in enumerate(sections):
         section_type, flags, size, alignment = section[1], section[2], section[5], max(section[8], 1)
@@ -181,14 +181,16 @@ def simulate_relocations(
                 return 0
             raise AssertionError(f"unsupported undefined symbol {name!r}")
         if section_index == 0xFFF1:  # SHN_ABS
-            return value | 1 if records[index][2] == 2 else value
+            return value | 1 if symbol_type == 2 else value
         address = bases[section_index] + value
-        return address | 1 if records[index][2] == 2 else address
+        return address | 1 if symbol_type == 2 else address
 
     for relocation_index, relocation_section in enumerate(sections):
         if relocation_section[1] != 9:
             continue
         target = sections[relocation_section[7]]
+        if not target[2] & 2:
+            continue
         symbols_section = sections[relocation_section[6]]
         symbols_start = symbols_section[4]
         for offset in range(relocation_section[4], relocation_section[4] + relocation_section[5], 8):
@@ -234,6 +236,18 @@ def simulate_relocations(
                     (first & 0xF800) | (sign << 10) | ((target_address >> 12) & 0x03FF),
                     (second & 0xD000) | (j1 << 13) | (j2 << 11) | ((target_address >> 1) & 0x07FF),
                 )
+            elif kind in {47, 48}:
+                first, second = struct.unpack_from("<HH", image, target_offset)
+                expected = 0xF2C0 if kind == 48 else 0xF240
+                if first & 0xFBF0 != expected or second & 0x8000:
+                    raise AssertionError(f"invalid Thumb MOV encoding at {target_offset:#x}")
+                immediate = ((first & 0x000F) << 12) | ((first & 0x0400) << 1) | ((second & 0x7000) >> 4) | (second & 0x00FF)
+                addend = immediate - 0x10000 if immediate & 0x8000 else immediate
+                relocated = (symbol + addend) & 0xFFFF_FFFF
+                value = relocated >> 16 if kind == 48 else relocated
+                first = (first & 0xFBF0) | ((value & 0xF000) >> 12) | ((value & 0x0800) >> 1)
+                second = (second & 0x8F00) | ((value & 0x0700) << 4) | (value & 0x00FF)
+                struct.pack_into("<HH", image, target_offset, first, second)
             else:
                 raise AssertionError(f"unsupported relocation type {kind}")
     return image if return_image else crossing
@@ -274,14 +288,42 @@ class NwaExamplesTests(unittest.TestCase):
                 if section_index == 0 and name and info >> 4 != 2:
                     undefined.append(name)
             self.assertTrue({b"main", b"eadk_main"} & set(names), path.name)
-            self.assertIn(b"eadk_app_name", names, path.name)
-            self.assertIn(b"eadk_api_level", names, path.name)
+            section_name_set = set(section_names(data, sections))
+            self.assertTrue(
+                b"eadk_app_name" in names or b".rodata.eadk_app_name" in section_name_set,
+                path.name,
+            )
+            self.assertTrue(
+                b"eadk_api_level" in names or b".rodata.eadk_api_level" in section_name_set,
+                path.name,
+            )
             self.assertTrue(undefined or path.name == "asphalt-urban-gt2.nwa")
             for section in sections:
                 if section[1] == 9:
+                    if not sections[section[7]][2] & 2:
+                        continue
                     for offset in range(section[4], section[4] + section[5], 8):
                         _, info = struct.unpack_from("<II", data, offset)
                         self.assertIn(info & 0xFF, RELOCS, path.name)
+
+    def test_numcraft_exercises_large_rust_elf_support(self):
+        path = EXAMPLES / "Numcraft.nwa"
+        data, sections = elf(path)
+        self.assertGreater(len(sections), 512)
+        names = section_names(data, sections)
+        self.assertIn(b".rodata.eadk_app_name", names)
+        self.assertIn(b".rodata.eadk_api_level", names)
+        relocation_types = []
+        for relocation in sections:
+            if relocation[1] != 9 or not sections[relocation[7]][2] & 2:
+                continue
+            for offset in range(relocation[4], relocation[4] + relocation[5], 8):
+                relocation_types.append(struct.unpack_from("<I", data, offset + 4)[0] & 0xFF)
+        self.assertEqual(set(relocation_types), {2, 10, 30, 42, 47, 48})
+        self.assertEqual(relocation_types.count(47), 757)
+        self.assertEqual(relocation_types.count(48), 757)
+        relocated = simulate_relocations(data, sections, return_image=True)
+        self.assertNotEqual(relocated, bytearray(data))
 
     def test_thumb_call_and_jump_sites_use_their_own_instruction_encoding(self):
         for path in EXAMPLES.glob("*.nwa"):
@@ -358,6 +400,8 @@ class NwaExamplesTests(unittest.TestCase):
                 if section[1] != 9:
                     continue
                 target = sections[section[7]]
+                if not target[2] & 2:
+                    continue
                 for offset in range(section[4], section[4] + section[5], 8):
                     relocation_offset, info = struct.unpack_from("<II", data, offset)
                     if info & 0xFF != 2:
@@ -452,7 +496,9 @@ class NwaExamplesTests(unittest.TestCase):
         self.assertIn("crate::memory::free(0, buffer_address)", source)
         self.assertIn("fn stage_sector(", source)
         self.assertIn("fn apply_sector_relocations(", source)
-        self.assertIn("const MAX_SECTIONS: usize = 512;", source)
+        self.assertNotIn("MAX_SECTIONS", source)
+        self.assertIn("checked_mul(core::mem::size_of::<u32>())", source)
+        self.assertIn("crate::memory::free(0, bases_address)", source)
         self.assertIn("flash_update::erase_sector(sector_address)", source)
         self.assertIn("&buffer[program_start..program_end]", source)
 

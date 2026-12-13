@@ -47,10 +47,21 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Meta, Error> {
     if shstrndx >= shnum {
         return Err(Error::EABI);
     }
+    let shstr = section(bytes, shoff, shentsize, shstrndx).ok_or(Error::EABI)?;
+    if shstr[1] == SHT_NOBITS {
+        return Err(Error::EABI);
+    }
+    let shstr_start = shstr[4] as usize;
+    let shstr_end = shstr_start
+        .checked_add(shstr[5] as usize)
+        .ok_or(Error::EOVERFLOW)?;
+    let section_strings = bytes.get(shstr_start..shstr_end).ok_or(Error::EABI)?;
     let mut symbol_section = None;
     let mut string_section = None;
     let mut writable_size = 0u32;
     let mut bss_size = 0u32;
+    let mut name = [0; 32];
+    let mut api_level = 0;
     for index in 0..shnum {
         let sh = section(bytes, shoff, shentsize, index).ok_or(Error::EABI)?;
         let kind = sh[1];
@@ -59,6 +70,16 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Meta, Error> {
         let end = offset.checked_add(size).ok_or(Error::EOVERFLOW)?;
         if kind != SHT_NOBITS && end > bytes.len() {
             return Err(Error::EABI);
+        }
+        let section_name = string_at(section_strings, sh[0] as usize).ok_or(Error::EABI)?;
+        if section_name == b".rodata.eadk_app_name" && kind != SHT_NOBITS {
+            let app_name =
+                string_at(bytes.get(offset..end).ok_or(Error::EABI)?, 0).ok_or(Error::EABI)?;
+            let length = app_name.len().min(name.len() - 1);
+            name[..length].copy_from_slice(&app_name[..length]);
+        }
+        if section_name == b".rodata.eadk_api_level" && kind != SHT_NOBITS {
+            api_level = read_u32(bytes, offset).ok_or(Error::EABI)?;
         }
         if kind == SHT_SYMTAB {
             if sh[9] < SYMBOL as u32 || !size.is_multiple_of(SYMBOL) {
@@ -71,13 +92,22 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Meta, Error> {
             if sh[9] < REL as u32 || !size.is_multiple_of(REL) || sh[7] as usize >= shnum {
                 return Err(Error::EABI);
             }
-            for entry in bytes.get(offset..end).ok_or(Error::EABI)?.chunks_exact(REL) {
-                let kind = read_u32(entry, 4).ok_or(Error::EABI)? as u8;
-                if !matches!(
-                    kind,
-                    R_ARM_ABS32 | R_ARM_REL32 | R_ARM_THM_CALL | R_ARM_THM_JUMP24 | R_ARM_PREL31
-                ) {
-                    return Err(Error::ENOTSUP);
+            let target = section(bytes, shoff, shentsize, sh[7] as usize).ok_or(Error::EABI)?;
+            if target[2] & SHF_ALLOC != 0 {
+                for entry in bytes.get(offset..end).ok_or(Error::EABI)?.chunks_exact(REL) {
+                    let kind = read_u32(entry, 4).ok_or(Error::EABI)? as u8;
+                    if !matches!(
+                        kind,
+                        R_ARM_ABS32
+                            | R_ARM_REL32
+                            | R_ARM_THM_CALL
+                            | R_ARM_THM_JUMP24
+                            | R_ARM_PREL31
+                            | R_ARM_THM_MOVW_ABS_NC
+                            | R_ARM_THM_MOVT_ABS
+                    ) {
+                        return Err(Error::ENOTSUP);
+                    }
                 }
             }
         }
@@ -103,8 +133,6 @@ pub(super) fn validate(bytes: &[u8]) -> Result<Meta, Error> {
         .get(sym[4] as usize..(sym[4] + sym[5]) as usize)
         .ok_or(Error::EABI)?;
     let mut entry = None;
-    let mut name = [0; 32];
-    let mut api_level = 0;
     for raw in symbols.chunks_exact(SYMBOL) {
         let name_offset = read_u32(raw, 0).ok_or(Error::EABI)? as usize;
         let value = read_u32(raw, 4).ok_or(Error::EABI)?;
@@ -162,7 +190,7 @@ pub(super) fn elf_tables(bytes: &[u8]) -> Result<(usize, usize, usize), Error> {
     let shoff = read_u32(bytes, 32).ok_or(Error::EABI)? as usize;
     let shentsize = read_u16(bytes, 46).ok_or(Error::EABI)? as usize;
     let shnum = read_u16(bytes, 48).ok_or(Error::EABI)? as usize;
-    if shentsize < SECTION_HEADER || shnum == 0 || shnum > MAX_SECTIONS {
+    if shentsize < SECTION_HEADER || shnum == 0 {
         return Err(Error::EABI);
     }
     shoff
@@ -177,9 +205,12 @@ pub(super) fn build_section_layout(
     shoff: usize,
     shentsize: usize,
     shnum: usize,
-    bases: &mut [u32; MAX_SECTIONS],
+    bases: &mut [u32],
     payload_base: u32,
 ) -> Result<(), Error> {
+    if bases.len() < shnum {
+        return Err(Error::ENOMEM);
+    }
     let mut ram_offset = 0u32;
     for (index, base) in bases.iter_mut().enumerate().take(shnum) {
         let sh = section(bytes, shoff, shentsize, index).ok_or(Error::EABI)?;
@@ -202,11 +233,7 @@ pub(super) fn build_section_layout(
     Ok(())
 }
 
-pub(super) fn symbol_address(
-    bytes: &[u8],
-    raw: &[u8],
-    bases: &[u32; MAX_SECTIONS],
-) -> Result<u32, Error> {
+pub(super) fn symbol_address(bytes: &[u8], raw: &[u8], bases: &[u32]) -> Result<u32, Error> {
     let value = read_u32(raw, 4).ok_or(Error::EABI)?;
     let binding = raw[12] >> 4;
     let symbol_type = raw[12] & 0x0f;
