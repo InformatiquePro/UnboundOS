@@ -2,21 +2,28 @@
 //! The parts of the C library that Eigenmath needs and that neither port.c nor Rust's
 //! compiler_builtins (memcpy, memset, strlen and most of math.h) provide.
 
-use alloc::alloc::{alloc, dealloc};
 use alloc::string::String;
-use core::alloc::Layout;
-use core::ffi::{CStr, c_char};
 use core::fmt::Write;
+#[cfg(target_arch = "arm")]
+use alloc::alloc::{alloc, dealloc};
+#[cfg(target_arch = "arm")]
+use core::alloc::Layout;
+#[cfg(target_arch = "arm")]
+use core::ffi::{CStr, c_char};
+#[cfg(target_arch = "arm")]
 use core::ptr::null_mut;
 
 /// malloc() keeps the size in front of each block, because dealloc() needs the layout.
+#[cfg(target_arch = "arm")]
 const HEADER: usize = 8;
 
+#[cfg(target_arch = "arm")]
 fn layout(size: usize) -> Option<Layout> {
     Layout::from_size_align(size.checked_add(HEADER)?, 8).ok()
 }
 
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 unsafe extern "C" fn malloc(size: usize) -> *mut u8 {
     let Some(layout) = layout(size) else {
         return null_mut();
@@ -32,6 +39,7 @@ unsafe extern "C" fn malloc(size: usize) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 unsafe extern "C" fn free(pointer: *mut u8) {
     if pointer.is_null() {
         return;
@@ -44,6 +52,7 @@ unsafe extern "C" fn free(pointer: *mut u8) {
 }
 
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 unsafe extern "C" fn realloc(pointer: *mut u8, size: usize) -> *mut u8 {
     unsafe {
         let new = malloc(size);
@@ -57,22 +66,26 @@ unsafe extern "C" fn realloc(pointer: *mut u8, size: usize) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 extern "C" fn atanh(x: f64) -> f64 {
     libm::atanh(x)
 }
 
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 extern "C" fn lgamma(x: f64) -> f64 {
     libm::lgamma(x)
 }
 
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 extern "C" fn scalbn(x: f64, n: i32) -> f64 {
     libm::scalbn(x, n)
 }
 
 /// Parses the longest decimal number at the start of `s`, like C's atof().
 #[unsafe(no_mangle)]
+#[cfg(target_arch = "arm")]
 unsafe extern "C" fn atof(s: *const c_char) -> f64 {
     let bytes = unsafe { CStr::from_ptr(s) }.to_bytes();
     let digits = |from: usize| from + bytes[from..].iter().take_while(|b| b.is_ascii_digit()).count();

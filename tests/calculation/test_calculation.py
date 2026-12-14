@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, auto
+import json
 from pathlib import Path
 import unittest
 
@@ -145,7 +146,30 @@ class CalculationSourceContractTests(unittest.TestCase):
             "view.rs",
         }
         self.assertTrue(expected.issubset({path.name for path in CALCULATION.glob("*.rs")}))
+        evaluation_modules = {path.name for path in (CALCULATION / "evaluation").glob("*.rs")}
+        self.assertEqual(evaluation_modules, {"cas.rs", "native.rs"})
         self.assertLess(len((CALCULATION / "lib.rs").read_text().splitlines()), 50)
+
+    def test_toolbox_uses_a_bounded_scrollable_menu(self) -> None:
+        widgets = (ROOT / "ui/src/widgets.rs").read_text()
+        self.assertIn(".height(166)", widgets)
+        self.assertIn(".scroll()", widgets)
+
+    def test_toolbox_resets_focus_and_back_returns_to_categories(self) -> None:
+        source = (CALCULATION / "modals.rs").read_text()
+        self.assertGreaterEqual(source.count("ui.set_focus(0)"), 2)
+        self.assertIn("app.modal = Modal::ToolboxCategories", source)
+
+    def test_empty_hint_is_short_and_points_to_toolbox_in_every_language(self) -> None:
+        expected = {
+            "fr": "Appuyez sur Toolbox pour tout voir.",
+            "en": "Press Toolbox to see every function.",
+            "nl": "Druk op Toolbox om alle functies te zien.",
+        }
+        for language, hint in expected.items():
+            with self.subTest(language=language):
+                strings = json.loads((ROOT / f"languages/{language}.json").read_text())
+                self.assertEqual(strings["calculation"]["empty_hint"], hint)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ pub mod simplify;
 pub mod solvers;
 pub mod stats_prob;
 pub mod vm;
+#[cfg(test)]
+mod native_tests;
 
 pub use abi::*;
 pub use arena::Arena;

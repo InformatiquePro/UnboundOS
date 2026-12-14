@@ -222,6 +222,8 @@ impl Translator {
                 a(1),
                 a(2)
             ),
+            // Substitute `value` for `variable` without exposing Eigenmath's stateful eval().
+            ("subst" | "substitute", 3) => format!("eval({},{},{})", a(0), a(1), a(2)),
             // Eigenmath's `*` and `^` act on each element of a matrix: `dot` is the product.
             ("trace", 1) => format!("contract({})", a(0)),
             ("int" | "integral", 2) => format!("integral({},{})", a(0), a(1)),
@@ -234,10 +236,13 @@ impl Translator {
                 "sinh" | "cosh" | "tanh" | "exp" | "sqrt" | "abs" | "arg" | "conj" | "floor"
                 | "simplify" | "rationalize" | "float" | "det" | "inv" | "transpose"
                 | "numerator" | "denominator" | "erf" | "erfc" | "tgamma" | "lgamma" | "polar"
-                | "rect" | "mag" | "real" | "imag" | "sgn" | "ceiling" | "binomial" | "adj",
+                | "rect" | "mag" | "real" | "imag" | "sgn" | "ceiling" | "binomial" | "adj"
+                | "circexp" | "expform" | "logform" | "eigenvec" | "unit",
                 1,
             )
-            | ("mod" | "binomial" | "cross", 2)
+            | ("mod" | "binomial" | "cross" | "hadamard" | "inner" | "outer" | "zero", 2)
+            | ("minor" | "minormatrix", 3)
+            | ("dim", 1..=2)
             | ("dot", 2..)
             | ("d" | "integral" | "roots" | "nroots", 1..=2)
             | ("taylor", 3..=4)

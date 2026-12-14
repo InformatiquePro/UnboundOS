@@ -84,6 +84,45 @@ class CalculationEmulatorTests(unittest.TestCase):
             raise AssertionError(f"Calculation emulator replay failed:\n{replay.stdout}")
         cls.log = replay.stdout
 
+        cls.toolbox_frames = temporary / "toolbox-frames"
+        toolbox_external = temporary / "toolbox-external.bin"
+        toolbox_external.write_bytes(b"\xff")
+        toolbox_replay = subprocess.run(
+            [
+                str(cls.emulator),
+                "--exercise",
+                "build/librecalc.dfu",
+                str(toolbox_external),
+                str(cls.toolbox_frames),
+                "4",   # Leave the bootloader.
+                "7",
+                "16",  # Toolbox: categories.
+                "7",
+                "2", "7",  # Complex numbers.
+                "2", "7",  # Arithmetic.
+                "2", "7",  # Functions.
+                "2", "7",  # CAS.
+                "4",         # Open CAS; focus must start at its first item.
+                "7",
+                "2", "7", "2", "7", "2", "7",
+                "2", "7", "2", "7", "2", "7",
+                "2", "7", "2", "7", "2",  # Scroll beyond the viewport.
+                "7",
+                "5",         # Back: return to categories, do not close Toolbox.
+            ],
+            cwd=ROOT,
+            env=environment,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=180,
+        )
+        if toolbox_replay.returncode:
+            raise AssertionError(
+                f"Calculation toolbox replay failed:\n{toolbox_replay.stdout}"
+            )
+        cls.toolbox_log = toolbox_replay.stdout
+
     @classmethod
     def tearDownClass(cls) -> None:
         if hasattr(cls, "temporary"):
@@ -91,6 +130,9 @@ class CalculationEmulatorTests(unittest.TestCase):
 
     def frame(self, number: int, key: int) -> bytes:
         return (self.frames / f"{number:02}-key-{key}.png").read_bytes()
+
+    def toolbox_frame(self, number: int, key: int) -> bytes:
+        return (self.toolbox_frames / f"{number:02}-key-{key}.png").read_bytes()
 
     def test_scientific_input_executes_without_fault(self) -> None:
         after_two = self.frame(3, 43)
@@ -115,6 +157,18 @@ class CalculationEmulatorTests(unittest.TestCase):
         self.assertNotEqual(details, more)
         self.assertNotEqual(reused, details)
         self.assertGreater(len(details), 5_000)
+
+    def test_toolbox_submenu_scrolls_and_back_returns_to_categories(self) -> None:
+        categories = self.toolbox_frame(3, 16)
+        cas_first_item = self.toolbox_frame(13, 4)
+        cas_scrolled = self.toolbox_frame(31, 2)
+        categories_again = self.toolbox_frame(33, 5)
+        self.assertNotEqual(cas_first_item, categories)
+        self.assertNotEqual(cas_scrolled, cas_first_item)
+        self.assertNotEqual(categories_again, cas_scrolled)
+        self.assertGreater(len(cas_scrolled), 5_000)
+        self.assertNotIn("unsupported instruction", self.toolbox_log)
+        self.assertNotIn("fault", self.toolbox_log.lower())
 
 
 if __name__ == "__main__":

@@ -170,5 +170,10 @@ pub fn start(main: impl FnOnce() -> u32) -> ! {
 
 #[doc(hidden)]
 pub fn crash() -> ! {
+    #[cfg(target_arch = "arm")]
     unsafe { core::arch::asm!("udf #0", options(noreturn)) }
+    #[cfg(not(target_arch = "arm"))]
+    loop {
+        core::hint::spin_loop();
+    }
 }

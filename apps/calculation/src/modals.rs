@@ -18,6 +18,9 @@ pub fn draw(ui: &mut Ui, app: &mut CalculatorApp) {
             ui.menu(strings.toolbox, &strings.toolbox_categories)
                 .on_change(|picked| {
                     app.modal = picked.map_or(Modal::None, Modal::ToolboxItems);
+                    if picked.is_some() {
+                        ui.set_focus(0);
+                    }
                 });
         }
         Modal::ToolboxItems(category) => draw_toolbox_items(ui, app, category),
@@ -34,13 +37,16 @@ fn draw_toolbox_items(ui: &mut Ui, app: &mut CalculatorApp, category: usize) {
         strings.toolbox_items[category],
     )
     .on_change(|picked| {
+        let Some(index) = picked else {
+            app.modal = Modal::ToolboxCategories;
+            ui.set_focus(0);
+            return;
+        };
         app.modal = Modal::None;
-        if let Some(index) = picked {
-            let (snippet, back_steps) = snippets[index];
-            app.insert(snippet);
-            for _ in 0..back_steps {
-                app.input.left();
-            }
+        let (snippet, back_steps) = snippets[index];
+        app.insert(snippet);
+        for _ in 0..back_steps {
+            app.input.left();
         }
     });
 }

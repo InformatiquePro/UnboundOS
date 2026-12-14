@@ -17,7 +17,7 @@
   },
   "calculation": {
     "app_name": "Calculation",
-    "empty_hint": "Exact results, complex numbers, derivatives, integrals. [Toolbox] / [Var]",
+    "empty_hint": "Press Toolbox to see every function.",
     "toolbox": "Toolbox",
     "variables": "Stored variables",
     "settings": "Calculation settings",
@@ -57,7 +57,8 @@
         "Imaginary part Im(z)",
         "Conjugate conj(z)",
         "Polar form polar(z)",
-        "Cartesian form rect(z)"
+        "Cartesian form rect(z)",
+        "Expand circular form circexp(z)"
       ],
       [
         "GCD(a, b)",
@@ -86,7 +87,11 @@
         "System solve(eq1, eq2, x, y)",
         "Common denominator rationalize()",
         "Numerator numerator(f)",
-        "Denominator denominator(f)"
+        "Denominator denominator(f)",
+        "Exact roots roots(p, x)",
+        "Numeric roots nroots(p, x)",
+        "Substitute x: subst(f, x, a)",
+        "Decimal value float(expr)"
       ],
       [
         "2x2 matrix [[a,b],[c,d]]",
@@ -98,7 +103,16 @@
         "Matrix product dot(A, B)",
         "Cross product cross(u, v)",
         "Trace trace(M)",
-        "Adjugate adj(M)"
+        "Adjugate adj(M)",
+        "Row count dim(M, 1)",
+        "Column count dim(M, 2)",
+        "Eigenvectors eigenvec(M)",
+        "Element product hadamard(A, B)",
+        "Outer product outer(u, v)",
+        "Minor minor(M, i, j)",
+        "Submatrix minormatrix(M, i, j)",
+        "Identity matrix unit(n)",
+        "Zero matrix zero(rows, cols)"
       ]
     ],
     "settings_options": [

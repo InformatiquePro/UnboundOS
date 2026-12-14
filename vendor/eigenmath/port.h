@@ -57,10 +57,14 @@ int vsnprintf(char *buffer, size_t size, const char *format, va_list args);
 typedef long time_t;
 time_t time(time_t *t);
 
-// setjmp.h: r4-r11, sp, lr and d8-d15.
+// setjmp.h: r4-r11, sp, lr and d8-d15 on the calculator. Host engine tests use libc.
+#ifdef LIBRECALC_EIGENMATH_HOST
+#include <setjmp.h>
+#else
 typedef unsigned long long jmp_buf[13];
 int setjmp(jmp_buf env) __attribute__((returns_twice));
 void longjmp(jmp_buf env, int value) __attribute__((noreturn));
+#endif
 
 // math.h
 #define HUGE_VAL __builtin_huge_val()

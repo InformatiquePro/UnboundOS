@@ -217,10 +217,15 @@ impl Ui {
         let (secondary, mut picked) = (self.theme.secondary, None);
         let back = self.panel(Align::End, |ui| {
             ui.text(title).font(Font::SmallStrong).color(secondary);
-            for (index, item) in items.iter().enumerate() {
-                ui.item(|ui| _ = ui.text(item))
-                    .on_click(|| picked = Some(Some(index)));
-            }
+            // Menus can contain dozens of entries. Keep the title visible and give the
+            // entries a bounded viewport so keyboard focus scrolls instead of moving the
+            // beginning or end of the panel outside the LCD.
+            ui.column().height(166).scroll().gap(4).show(|ui| {
+                for (index, item) in items.iter().enumerate() {
+                    ui.item(|ui| _ = ui.text(item))
+                        .on_click(|| picked = Some(Some(index)));
+                }
+            });
         });
         Change(picked.or(back.then_some(None)))
     }

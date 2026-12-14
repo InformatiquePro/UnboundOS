@@ -201,6 +201,7 @@ int snprintf(char *buffer, size_t size, const char *format, ...)
 
 // ---- setjmp.h (Thumb-2, hard float) ----
 
+#ifndef LIBRECALC_EIGENMATH_HOST
 __attribute__((naked)) int setjmp(jmp_buf env)
 {
 	__asm__ volatile(
@@ -224,6 +225,7 @@ __attribute__((naked)) void longjmp(jmp_buf env, int value)
 		"moveq r0, #1\n"
 		"bx lr\n");
 }
+#endif
 
 // ---- LibreCalc glue ----
 
@@ -275,7 +277,11 @@ void exit(int code)
 
 int port_stack_low(void)
 {
+#ifdef LIBRECALC_EIGENMATH_HOST
+	return 0;
+#else
 	return (char *) __builtin_frame_address(0) < stack_limit;
+#endif
 }
 
 static void run_pending(void)
@@ -284,8 +290,16 @@ static void run_pending(void)
 }
 
 // Calls `function` with the stack pointer at `top`.
-__attribute__((naked, noinline)) static void call_on_stack(void (*function)(void), char *top)
+static
+#ifndef LIBRECALC_EIGENMATH_HOST
+__attribute__((naked, noinline))
+#endif
+void call_on_stack(void (*function)(void), char *top)
 {
+#ifdef LIBRECALC_EIGENMATH_HOST
+	(void) top;
+	function();
+#else
 	__asm__ volatile(
 		"push {r4, lr}\n"
 		"mov r4, sp\n"
@@ -293,6 +307,7 @@ __attribute__((naked, noinline)) static void call_on_stack(void (*function)(void
 		"blx r0\n"
 		"mov sp, r4\n"
 		"pop {r4, pc}\n");
+#endif
 }
 
 static void *zeroed(size_t size)

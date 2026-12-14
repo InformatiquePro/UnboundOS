@@ -17,7 +17,7 @@
   },
   "calculation": {
     "app_name": "Rekenen",
-    "empty_hint": "Exacte uitkomsten, complexe getallen, afgeleiden, integralen. [Toolbox] / [Var]",
+    "empty_hint": "Druk op Toolbox om alle functies te zien.",
     "toolbox": "Gereedschap",
     "variables": "Opgeslagen variabelen",
     "settings": "Instellingen rekenen",
@@ -57,7 +57,8 @@
         "Imaginair deel Im(z)",
         "Geconjugeerde conj(z)",
         "Poolvorm polar(z)",
-        "Cartesische vorm rect(z)"
+        "Cartesische vorm rect(z)",
+        "Goniometrisch uitwerken circexp(z)"
       ],
       [
         "GGD(a, b)",
@@ -86,7 +87,11 @@
         "Stelsel solve(vgl1, vgl2, x, y)",
         "Gelijknamig maken rationalize()",
         "Teller numerator(f)",
-        "Noemer denominator(f)"
+        "Noemer denominator(f)",
+        "Exacte nulpunten roots(p, x)",
+        "Numerieke nulpunten nroots(p, x)",
+        "Vervangen x: subst(f, x, a)",
+        "Decimale waarde float(expr)"
       ],
       [
         "2x2-matrix [[a,b],[c,d]]",
@@ -98,7 +103,16 @@
         "Matrixproduct dot(A, B)",
         "Uitproduct cross(u, v)",
         "Spoor trace(M)",
-        "Geadjugeerde adj(M)"
+        "Geadjugeerde adj(M)",
+        "Aantal rijen dim(M, 1)",
+        "Aantal kolommen dim(M, 2)",
+        "Eigenvectoren eigenvec(M)",
+        "Elementsgewijs product hadamard(A, B)",
+        "Uitwendig product outer(u, v)",
+        "Minor minor(M, i, j)",
+        "Deelmatrix minormatrix(M, i, j)",
+        "Eenheidsmatrix unit(n)",
+        "Nulmatrix zero(rijen, kolommen)"
       ]
     ],
     "settings_options": [

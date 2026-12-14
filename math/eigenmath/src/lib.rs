@@ -15,14 +15,20 @@
 #![no_std]
 
 extern crate alloc;
+#[cfg(test)]
+extern crate std;
 
 mod factor;
 mod libc;
 mod syntax;
+#[cfg(test)]
+mod tests;
 
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+#[cfg(not(target_arch = "arm"))]
+use alloc::boxed::Box;
 use core::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 use librecalc_math::{AngleMode, MathErr};
 
@@ -68,9 +74,14 @@ fn stack() -> Result<*mut u8, MathErr> {
     if !stack.is_null() {
         return Ok(stack);
     }
-    let address = librecalc_abi::alloc(STACK_SIZE as u32).map_err(|_| MathErr::OutOfMemory)?;
-    STACK.store(address as *mut u8, Ordering::Relaxed);
-    Ok(address as *mut u8)
+    #[cfg(target_arch = "arm")]
+    let address = librecalc_abi::alloc(STACK_SIZE as u32)
+        .map(|address| address as *mut u8)
+        .map_err(|_| MathErr::OutOfMemory)?;
+    #[cfg(not(target_arch = "arm"))]
+    let address = Box::leak(vec![0u8; STACK_SIZE].into_boxed_slice()).as_mut_ptr();
+    STACK.store(address, Ordering::Relaxed);
+    Ok(address)
 }
 
 /// Runs Eigenmath code, returning what it printed.

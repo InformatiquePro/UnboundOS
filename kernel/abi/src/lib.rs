@@ -98,6 +98,7 @@ pub mod setting {
 
 crate::syscall_definitions!(app_calls);
 
+#[cfg(target_arch = "arm")]
 fn call(number: u32, [a0, a1, a2, a3]: [u32; 4]) -> Result<u64, Error> {
     let (status, low, high): (i32, u32, u32);
     unsafe {
@@ -114,4 +115,10 @@ fn call(number: u32, [a0, a1, a2, a3]: [u32; 4]) -> Result<u64, Error> {
         0 => Ok(u64::from(low) | u64::from(high) << 32),
         error => Err(Error::from_code(error)),
     }
+}
+
+/// Host builds exist for pure engine tests; there is no calculator kernel to service calls.
+#[cfg(not(target_arch = "arm"))]
+fn call(_number: u32, _arguments: [u32; 4]) -> Result<u64, Error> {
+    Err(Error::ENOSYS)
 }

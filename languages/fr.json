@@ -17,7 +17,7 @@
   },
   "calculation": {
     "app_name": "Calcul",
-    "empty_hint": "Calcul exact, complexes, dérivées, intégrales. [Toolbox] / [Var]",
+    "empty_hint": "Appuyez sur Toolbox pour tout voir.",
     "toolbox": "Boîte à outils",
     "variables": "Variables stockées",
     "settings": "Réglages Calcul",
@@ -57,7 +57,8 @@
         "Partie imaginaire Im(z)",
         "Conjugué conj(z)",
         "Forme exponentielle polar(z)",
-        "Forme algébrique rect(z)"
+        "Forme algébrique rect(z)",
+        "Développer trigo circexp(z)"
       ],
       [
         "PGCD(a, b)",
@@ -86,7 +87,11 @@
         "Système solve(éq1, éq2, x, y)",
         "Même dénominateur rationalize()",
         "Numérateur numerator(f)",
-        "Dénominateur denominator(f)"
+        "Dénominateur denominator(f)",
+        "Racines exactes roots(p, x)",
+        "Racines approchées nroots(p, x)",
+        "Remplacer x : subst(f, x, a)",
+        "Valeur approchée float(expr)"
       ],
       [
         "Matrice 2x2 [[a,b],[c,d]]",
@@ -98,7 +103,16 @@
         "Produit matriciel dot(A, B)",
         "Produit vectoriel cross(u, v)",
         "Trace trace(M)",
-        "Comatrice transposée adj(M)"
+        "Comatrice transposée adj(M)",
+        "Nombre de lignes dim(M, 1)",
+        "Nombre de colonnes dim(M, 2)",
+        "Vecteurs propres eigenvec(M)",
+        "Produit terme à terme hadamard(A, B)",
+        "Produit extérieur outer(u, v)",
+        "Mineur minor(M, i, j)",
+        "Sous-matrice minormatrix(M, i, j)",
+        "Matrice identité unit(n)",
+        "Matrice nulle zero(l, c)"
       ]
     ],
     "settings_options": [

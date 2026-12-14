@@ -20,6 +20,7 @@ pub const SNIPPETS: [&[(&str, usize)]; 6] = [
         ("conj()", 1),
         ("polar()", 1),
         ("rect()", 1),
+        ("circexp()", 1),
     ],
     &[
         ("gcd(,)", 2),
@@ -49,6 +50,10 @@ pub const SNIPPETS: [&[(&str, usize)]; 6] = [
         ("rationalize()", 1),
         ("numerator()", 1),
         ("denominator()", 1),
+        ("roots(,x)", 3),
+        ("nroots(,x)", 3),
+        ("subst(,x,)", 4),
+        ("float()", 1),
     ],
     &[
         ("[[,],[,]]", 7),
@@ -61,5 +66,14 @@ pub const SNIPPETS: [&[(&str, usize)]; 6] = [
         ("cross(,)", 2),
         ("trace()", 1),
         ("adj()", 1),
+        ("dim(,1)", 3),
+        ("dim(,2)", 3),
+        ("eigenvec()", 1),
+        ("hadamard(,)", 2),
+        ("outer(,)", 2),
+        ("minor(,,)", 3),
+        ("minormatrix(,,)", 3),
+        ("unit()", 1),
+        ("zero(,)", 2),
     ],
 ];

@@ -20,6 +20,9 @@ apps/calculation/
     ├── app.rs
     ├── input.rs
     ├── evaluation.rs
+    ├── evaluation/
+    │   ├── native.rs
+    │   └── cas.rs
     ├── history.rs
     ├── formats.rs
     ├── view.rs
@@ -49,7 +52,9 @@ apps/calculation/
 | `src/lib.rs` | Point d'entrée de l'application. Déclare les modules, enregistre l'application et son icône auprès d'UnboundOS, puis lance l'interface Graphite. |
 | `src/app.rs` | État central de la calculatrice. Coordonne l'éditeur, l'historique, les fenêtres, l'exécution des calculs et la réutilisation d'une expression ou d'un résultat. |
 | `src/input.rs` | Traduit les touches physiques en actions : saisie, déplacement du curseur, navigation dans l'historique, validation et ouverture des outils. |
-| `src/evaluation.rs` | Évalue les expressions. Gère le moteur mathématique natif et Eigenmath, les résultats exacts ou décimaux, `Ans`, les variables et les réglages de calcul. |
+| `src/evaluation.rs` | Coordonne un calcul, initialise les réglages, sépare les affectations et rassemble le résultat final. |
+| `src/evaluation/native.rs` | Utilise le moteur natif pour les calculs numériques rapides, les résultats exacts simples et les approximations. Rejette aussi les résultats indéfinis ou non finis. |
+| `src/evaluation/cas.rs` | Route les commandes symboliques vers Eigenmath, récupère les résultats CAS et synchronise `Ans` ainsi que les variables affectées. |
 | `src/history.rs` | Définit les données d'une ligne d'historique et la sélection de sa partie gauche, de son résultat ou du bouton `...`. |
 | `src/formats.rs` | Produit les représentations décimale, hexadécimale, binaire et en facteurs premiers lorsqu'elles sont disponibles. |
 
@@ -83,7 +88,11 @@ Touches du clavier
                       │
                       ▼
                 evaluation.rs
-                      │
+                 │          │
+                 ▼          ▼
+            native.rs     cas.rs ───► Eigenmath
+                 │          │
+                 └────┬─────┘
                       ▼
                  history.rs ───► view.rs
                       │
@@ -92,7 +101,8 @@ Touches du clavier
 
 1. `input.rs` reçoit une touche et demande une action à `CalculatorApp`.
 2. `app.rs` modifie l'expression dans l'éditeur ou lance son évaluation.
-3. `evaluation.rs` calcule le résultat et met à jour `Ans` si nécessaire.
+3. `evaluation.rs` choisit le moteur natif, Eigenmath, ou les deux. Le résultat
+   exact du CAS est conservé lorsqu'il apporte plus d'information.
 4. Le calcul est ajouté aux structures définies dans `history.rs`.
 5. `view.rs` dessine l'historique et l'expression en cours.
 6. Si l'utilisateur ouvre `...`, `formats.rs` prépare les formats disponibles
@@ -109,6 +119,10 @@ Touches du clavier
   résultat et le bouton `...` lorsqu'il est disponible.
 - `OK` sur une expression ou un résultat le réinsère dans la zone de saisie.
 - `OK` sur `...` ouvre les représentations alternatives du résultat.
+- `Toolbox` ouvre les fonctions classées par catégorie. Les listes longues
+  défilent avec `Haut` et `Bas`, tout en gardant leur titre visible.
+- Dans une catégorie de la boîte à outils, `Retour` revient à la liste des
+  catégories. Un second `Retour` ferme la boîte à outils.
 - `Retour` ferme d'abord une fenêtre ouverte ou quitte la sélection de
   l'historique avant de revenir au comportement normal de l'application.
 
@@ -117,13 +131,38 @@ entier exact. La décomposition en facteurs premiers est volontairement limitée
 aux valeurs inférieures à `10^12` afin de conserver une réponse rapide sur la
 calculatrice.
 
+## Calcul symbolique et fonctions avancées
+
+Eigenmath fournit la partie CAS. La boîte à outils expose notamment :
+
+- les dérivées, dérivées d'ordre supérieur, intégrales, sommes, produits et
+  développements de Taylor ;
+- `simplify`, `expand`, `factor`, `solve`, `roots`, `nroots`, `subst`,
+  `rationalize`, `numerator`, `denominator` et `float` ;
+- les nombres complexes sous formes cartésienne, polaire et exponentielle ;
+- les déterminants, inverses, transposées, traces, produits scalaire,
+  vectoriel, de Hadamard et extérieur, vecteurs propres, mineurs, matrices
+  identité et matrices nulles.
+
+Pour une matrice `M`, `dim(M,1)` donne le nombre de lignes et `dim(M,2)` le
+nombre de colonnes. Eigenmath emploie le nom `rank` pour le nombre de dimensions
+d'un tenseur, et non pour le rang algébrique d'une matrice ; cette commande
+n'est donc volontairement pas présentée sous un libellé trompeur.
+
+Une nouvelle fonction symbolique suit généralement trois étapes : traduction
+de la syntaxe dans `math/eigenmath/src/syntax.rs`, routage éventuel dans
+`src/evaluation/cas.rs`, puis ajout du modèle d'insertion et de ses traductions
+dans la boîte à outils.
+
 ## Où effectuer une modification ?
 
 | Besoin | Fichier principal |
 | --- | --- |
 | Ajouter ou modifier une touche | `src/input.rs` |
 | Modifier une action générale de la calculatrice | `src/app.rs` |
-| Changer la manière de calculer un résultat | `src/evaluation.rs` |
+| Changer l'orchestration d'un calcul | `src/evaluation.rs` |
+| Changer l'évaluation numérique native | `src/evaluation/native.rs` |
+| Changer le routage ou le résultat CAS | `src/evaluation/cas.rs` et `math/eigenmath/` |
 | Modifier les données conservées dans l'historique | `src/history.rs` |
 | Ajouter une représentation alternative | `src/formats.rs`, puis `src/modals.rs` pour son affichage |
 | Modifier l'apparence générale | `src/view.rs` |
@@ -160,9 +199,23 @@ make all BOOT=calculation
 ```
 
 `tests/calculation/test_calculation.py` vérifie les comportements et les
-contrats importants du code. `tests/calculation/test_emulator.py` teste le
-firmware réel dans l'émulateur N0120 lorsqu'il est disponible ; sinon, ce test
-est ignoré proprement.
+contrats importants du code. `tests/calculation/test_engine.py` exécute les
+vrais moteurs natif et Eigenmath sur l'ordinateur : les résultats attendus des
+commandes de la boîte à outils sont donc calculés par le code de production,
+et non réimplémentés en Python. Les tests Eigenmath utilisent un seul fil car
+le moteur conserve un état global.
+
+`tests/calculation/test_emulator.py` construit le firmware puis vérifie sur
+l'émulateur N0120 la saisie scientifique, l'historique et la navigation dans
+une longue catégorie de la boîte à outils. Il est ignoré proprement si
+l'émulateur n'est pas installé.
+
+Les tests Rust peuvent aussi être lancés séparément sur la machine hôte :
+
+```sh
+cargo test -p librecalc-math --target "$(rustc -vV | sed -n 's/^host: //p')" -- --test-threads=1
+cargo test -p librecalc-eigenmath --target "$(rustc -vV | sed -n 's/^host: //p')" -- --test-threads=1
+```
 
 ## Contraintes à garder en tête
 
