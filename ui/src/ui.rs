@@ -89,11 +89,13 @@ struct Element {
     min: (i16, i16),
     scroll: bool,
     overlay: Option<Align>,
+    position: Option<Rect>,
     background: Option<u16>,
     radius: u16,
     color: u16,
     focusable: Option<usize>,
     focused: bool,
+    suppress_highlight: bool,
     end: usize,
     size: Rect,
 }
@@ -760,6 +762,13 @@ impl Ui {
         node
     }
 
+    /// Creates a container at fixed coordinates relative to its parent.
+    pub fn place(&mut self, rect: Rect) -> Node<'_> {
+        let mut node = self.column();
+        node.element().position = Some(rect);
+        node
+    }
+
     pub fn pressed(&self, key: Key) -> bool {
         key.is_pressed(self.keys) && (self.layer > 0 || self.behind.is_none())
     }
@@ -928,6 +937,11 @@ impl Node<'_> {
         self
     }
 
+    pub fn focus_highlight(mut self, enabled: bool) -> Self {
+        self.element().suppress_highlight = !enabled;
+        self
+    }
+
     pub fn show(self, content: impl FnOnce(&mut Ui)) -> Response {
         let Node { ui, index } = self;
         let (focused, outer, first) = (ui.elements[index].focused, ui.color, ui.focusables);
@@ -969,8 +983,12 @@ impl Ui {
     }
 
     fn measure(&mut self, index: usize) {
-        let children = self.children(index);
-        children.iter().for_each(|&child| self.measure(child));
+        let all_children = self.children(index);
+        all_children.iter().for_each(|&child| self.measure(child));
+        let children: Vec<_> = all_children
+            .into_iter()
+            .filter(|&child| self.elements[child].position.is_none())
+            .collect();
         let element = &self.elements[index];
         let gaps = |count: usize| element.gap * (count as i16 - 1).max(0);
         let column = matches!(element.kind, Kind::Column);
@@ -1033,7 +1051,7 @@ impl Ui {
     }
 
     fn arrange(&mut self, index: usize, rect: Rect) {
-        let children = self.children(index);
+        let all_children = self.children(index);
         let clip = self.clip;
         let Element {
             ref kind,
@@ -1046,6 +1064,7 @@ impl Ui {
             color,
             focusable,
             focused,
+            suppress_highlight,
             ..
         } = self.elements[index];
         let mut draw = |rect, color, shape| {
@@ -1059,7 +1078,7 @@ impl Ui {
         if let Some(background) = background {
             draw(rect, background, Shape::Fill { radius, alpha: 255 });
         }
-        if focused {
+        if focused && !suppress_highlight {
             self.focused = Some((rect, radius, clip));
         }
         match *kind {
@@ -1151,7 +1170,32 @@ impl Ui {
             height: rect.height - 2 * y,
         };
         let column = matches!(kind, Kind::Column);
-        if let Kind::Grid(columns) = *kind {
+        let grid_columns = match *kind {
+            Kind::Grid(columns) => Some(columns),
+            _ => None,
+        };
+        let positioned: Vec<_> = all_children
+            .iter()
+            .copied()
+            .filter(|&child| self.elements[child].position.is_some())
+            .collect();
+        for child in positioned {
+            let position = self.elements[child].position.unwrap_or_default();
+            self.arrange(
+                child,
+                Rect {
+                    x: content.x + position.x,
+                    y: content.y + position.y,
+                    width: position.width,
+                    height: position.height,
+                },
+            );
+        }
+        let children: Vec<_> = all_children
+            .into_iter()
+            .filter(|&child| self.elements[child].position.is_none())
+            .collect();
+        if let Some(columns) = grid_columns {
             let width = (content.width - (columns - 1) * gap) / columns;
             let height = children
                 .iter()

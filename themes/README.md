@@ -1,6 +1,6 @@
 # UnboundOS themes
 
-A theme is a folder containing a `main.json`, optional PNG/JPEG icons, and optional native Rust hooks. The builder validates and compiles the whole folder into one installable `.theme` file:
+A theme is a folder containing a `main.json`, optional PNG/JPEG icons, and optional native Rust hooks. The builder validates and compiles the whole folder into one installable `.theme` or `.themes` file:
 
 ```sh
 python3 tools/theme_builder.py themes/tokyo-night/main.json
@@ -45,7 +45,11 @@ Every color is required. `background`, `surface`, and `track` control the main v
 
 Icon keys are the canonical first app name stored in the app header (currently French for translated built-in apps). Unknown apps keep their normal Graphite icon. PNG and JPEG are both supported. Each image is center-cropped, resized to 24×24, composited on the theme surface, and stored as little-endian RGB565, so the calculator does not need an image decoder.
 
-Paths must stay inside the theme folder. A bundle contains at most 32 icons and must fit in one 64 KiB Flash sector.
+Paths must stay inside the theme folder. A bundle contains at most 32 icons. LCTH v1/v2 bundles fit in one 64 KiB Flash sector. LCTH v3 bundles can occupy up to 1 MiB and receive as many contiguous 64 KiB sectors as their exact size requires.
+
+## LCTH v3 launchers
+
+Schema 3 lets the theme define the Home screen itself: absolute card rectangles, app placement, directional navigation, icon sizes, labels, colors, radii, focus feedback, and per-card focus animations. It produces a `.themes` bundle. See [`v3/README.md`](v3/README.md) and the complete [`Cupertino Deck`](v3/cupertino-deck/main.json) demo.
 
 ## Native Rust hooks
 

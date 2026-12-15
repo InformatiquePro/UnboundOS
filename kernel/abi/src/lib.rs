@@ -17,6 +17,12 @@ pub use theme_script::{
     THEME_SCRIPT_ABI, ThemeDrawCommand, ThemeScriptContext, ThemeScriptInfo, theme_event,
     theme_primitive,
 };
+mod theme_launcher;
+pub use theme_launcher::{
+    THEME_COLOR_TRANSPARENT, THEME_LAUNCH_DISPLAYED, THEME_LAUNCH_NONE, THEME_LAUNCHER_ABI,
+    THEME_LAUNCHER_AUTO, THEME_LAUNCHER_MAX_ITEMS, ThemeLauncherInfo, ThemeLauncherItem,
+    launcher_animation, launcher_flag, launcher_item_flag,
+};
 pub const SCREEN_COPY: usize = 0x2400_1000;
 
 pub const LIBRARY: u32 = 0x9008_0000;

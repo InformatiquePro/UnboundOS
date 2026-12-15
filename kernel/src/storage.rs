@@ -47,7 +47,7 @@ pub fn occupied_size(address: u32) -> Option<u32> {
     let expected = if magic == NWA_MAGIC {
         version == 6
     } else {
-        matches!(version, 1 | 2)
+        matches!(version, 1 | 2 | 3)
     };
     let end = address.checked_add(size)?;
     let structurally_valid = expected

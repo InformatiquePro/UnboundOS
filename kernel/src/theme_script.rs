@@ -328,34 +328,52 @@ fn relocate_script(script: &mut [u8], base: u32) -> Result<(), Error> {
     Ok(())
 }
 
-fn checksum(bytes: &[u8]) -> u32 {
-    bytes
-        .iter()
-        .enumerate()
-        .fold(0x811c_9dc5, |hash, (index, &byte)| {
-            let value = if (16..20).contains(&index) { 0 } else { byte };
-            (hash ^ u32::from(value)).wrapping_mul(0x0100_0193)
-        })
+fn projected_checksum(address: u32, total_size: u32, sector_offset: u32, sector: &[u8]) -> u32 {
+    let flags = 1u16.to_le_bytes();
+    (0..total_size).fold(0x811c_9dc5, |hash, index| {
+        let value = match index {
+            16..=19 => 0,
+            22 => flags[0],
+            23 => flags[1],
+            _ if (sector_offset..sector_offset + crate::storage::SECTOR_SIZE).contains(&index) => {
+                sector[(index - sector_offset) as usize]
+            }
+            _ => unsafe { ((address + index) as *const u8).read_volatile() },
+        };
+        (hash ^ u32::from(value)).wrapping_mul(0x0100_0193)
+    })
+}
+
+fn load_sector(address: u32, sector: &mut [u8]) {
+    unsafe {
+        core::ptr::copy_nonoverlapping(address as *const u8, sector.as_mut_ptr(), sector.len());
+    }
+}
+
+fn write_sector(address: u32, sector: &[u8]) -> Result<(), Error> {
+    flash_update::erase_sector(address).map_err(|_| Error::EIO)?;
+    flash_update::program(address, sector).map_err(|_| Error::EIO)
 }
 
 pub fn install(address: u32, total_size: u32, descriptor: Descriptor) -> Result<(), Error> {
+    let bundle = unsafe { core::slice::from_raw_parts(address as *const u8, total_size as usize) };
+    validate(bundle, descriptor)?;
     let allocation = process::alloc(0, crate::storage::SECTOR_SIZE as usize, true)?;
     let sector = unsafe {
         core::slice::from_raw_parts_mut(allocation as *mut u8, crate::storage::SECTOR_SIZE as usize)
     };
-    sector.fill(0xff);
-    unsafe {
-        core::ptr::copy_nonoverlapping(
-            address as *const u8,
-            sector.as_mut_ptr(),
-            total_size as usize,
-        );
-    }
     let result = (|| {
-        validate(&sector[..total_size as usize], descriptor)?;
+        let script_sector =
+            descriptor.offset / crate::storage::SECTOR_SIZE * crate::storage::SECTOR_SIZE;
+        load_sector(address + script_sector, sector);
         if descriptor.length != 0 {
-            let start = descriptor.offset as usize;
-            let end = start + descriptor.length as usize;
+            let start = (descriptor.offset - script_sector) as usize;
+            let end = start
+                .checked_add(descriptor.length as usize)
+                .ok_or(Error::EOVERFLOW)?;
+            if end > sector.len() {
+                return Err(Error::EOVERFLOW);
+            }
             relocate_script(
                 &mut sector[start..end],
                 address
@@ -363,12 +381,15 @@ pub fn install(address: u32, total_size: u32, descriptor: Descriptor) -> Result<
                     .ok_or(Error::EOVERFLOW)?,
             )?;
         }
+        if script_sector != 0 && descriptor.length != 0 {
+            write_sector(address + script_sector, sector)?;
+            load_sector(address, sector);
+        }
         sector[22..24].copy_from_slice(&1u16.to_le_bytes());
         sector[16..20].fill(0);
-        let value = checksum(&sector[..total_size as usize]);
+        let value = projected_checksum(address, total_size, 0, sector);
         sector[16..20].copy_from_slice(&value.to_le_bytes());
-        flash_update::erase_sector(address).map_err(|_| Error::EIO)?;
-        flash_update::program(address, &sector[..total_size as usize]).map_err(|_| Error::EIO)
+        write_sector(address, sector)
     })();
     let _ = memory::free(0, allocation);
     result

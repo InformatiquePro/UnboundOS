@@ -10,7 +10,10 @@ from PIL import Image
 
 from tests.themes.model import (
     DynamicStorage,
+    END,
+    MAX_V3,
     SECTOR,
+    START,
     SETTINGS,
     STATUS_DENIED,
     STATUS_OK,
@@ -27,6 +30,8 @@ from tools.theme_builder import build
 ROOT = Path(__file__).parents[2]
 TOKYO_MANIFEST = ROOT / "themes/tokyo-night/main.json"
 TOKYO_BUNDLE = ROOT / "themes/tokyo-night/tokyo-night.theme"
+V3_MANIFEST = ROOT / "themes/v3/cupertino-deck/main.json"
+V3_BUNDLE = ROOT / "themes/v3/cupertino-deck/cupertino-deck.themes"
 
 
 class ThemeBuilderTests(unittest.TestCase):
@@ -66,6 +71,88 @@ class ThemeBuilderTests(unittest.TestCase):
         self.assertEqual(parsed["version"], 2)
         self.assertEqual(parsed["scripts"], 3)
         self.assertLess(parsed["total"], SECTOR)
+
+    def test_committed_v3_demo_is_complete_and_reproducible(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "cupertino-deck.themes"
+            build(V3_MANIFEST, output)
+            self.assertEqual(output.read_bytes(), V3_BUNDLE.read_bytes())
+        parsed = validate_bundle(V3_BUNDLE.read_bytes())
+        self.assertEqual(parsed["name"], "Cupertino Deck")
+        self.assertEqual(parsed["version"], 3)
+        self.assertEqual(parsed["icons"], 11)
+        self.assertEqual(parsed["launcher_items"], 11)
+        self.assertEqual(parsed["scripts"], 3)
+
+    def test_v3_demo_focused_labels_meet_contrast(self) -> None:
+        manifest = json.loads(V3_MANIFEST.read_text())
+        palette = manifest["colors"]
+
+        def rgb(color: str) -> tuple[int, int, int]:
+            return tuple(int(color[index : index + 2], 16) for index in (1, 3, 5))
+
+        def luminance(color: tuple[int, int, int]) -> float:
+            channels = [component / 255 for component in color]
+            linear = [
+                channel / 12.92
+                if channel <= 0.04045
+                else ((channel + 0.055) / 1.055) ** 2.4
+                for channel in channels
+            ]
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+        focus = rgb(palette["focus"])
+        text_luminance = luminance(rgb(palette["focus_text"]))
+        alpha = 38 / 255
+        for item in manifest["launcher"]["items"]:
+            if "label" not in item["style"]["show"]:
+                continue
+            background = rgb(palette[item["style"]["background"]])
+            selected = tuple(
+                round(over * alpha + under * (1 - alpha))
+                for over, under in zip(focus, background)
+            )
+            selected_luminance = luminance(selected)
+            contrast = (max(text_luminance, selected_luminance) + 0.05) / (
+                min(text_luminance, selected_luminance) + 0.05
+            )
+            self.assertGreaterEqual(contrast, 4.5, item["id"])
+
+    def test_v3_supports_variable_icons_and_multiple_flash_sectors(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            Image.new("RGB", (64, 64), (10, 132, 255)).save(root / "icon.png")
+            manifest = json.loads(V3_MANIFEST.read_text())
+            manifest["id"] = "large-v3"
+            manifest["name"] = "Large v3"
+            manifest["icons"] = {
+                f"App {index}": {"file": "icon.png", "size": 64}
+                for index in range(32)
+            }
+            manifest["launcher"] = {
+                "status_bar": False,
+                "items": [{"id": "first", "app": "*", "rect": [0, 0, 80, 80]}],
+            }
+            scripts = root / "scripts"
+            scripts.mkdir()
+            (scripts / "on_frame.rs").write_text(
+                "use unbound_theme::Context;\n"
+                "pub fn run(context: &mut Context) { context.request_frame(80); }\n",
+                encoding="utf-8",
+            )
+            manifest["scripts"] = {"on_frame": "scripts/on_frame.rs"}
+            source = root / "main.json"
+            source.write_text(json.dumps(manifest), encoding="utf-8")
+            output = build(source)
+            bundle = output.read_bytes()
+            parsed = validate_bundle(bundle)
+            launcher_offset = struct.unpack_from("<I", bundle, 112)[0]
+            script_offset, script_length = struct.unpack_from("<II", bundle, launcher_offset + 16)
+            self.assertEqual(output.suffix, ".themes")
+            self.assertGreater(parsed["total"], SECTOR)
+            self.assertEqual(parsed["slot"], 5 * SECTOR)
+            self.assertGreaterEqual(script_offset, 4 * SECTOR)
+            self.assertEqual(script_offset // SECTOR, (script_offset + script_length - 1) // SECTOR)
 
     def test_png_and_jpeg_icons_are_compiled_to_rgb565(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -248,6 +335,23 @@ class ThemeFormatTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "relocation outside target"):
             validate_bundle(bytes(data))
 
+    def test_v3_launcher_rect_navigation_and_checksum_are_validated(self) -> None:
+        bundle = V3_BUNDLE.read_bytes()
+        launcher_offset = struct.unpack_from("<I", bundle, 112)[0]
+        first_item = launcher_offset + 32
+        self.assertEqual(struct.unpack_from("<hhhh", bundle, first_item + 8), (10, 10, 145, 72))
+        for field, value in (("height", 0x7FFF), ("neighbor", 64)):
+            with self.subTest(field=field):
+                data = bytearray(bundle)
+                if field == "height":
+                    struct.pack_into("<h", data, first_item + 14, value)
+                else:
+                    data[first_item + 16] = value
+                data[16:20] = bytes(4)
+                struct.pack_into("<I", data, 16, fnv1a(data))
+                with self.assertRaisesRegex(ValueError, "launcher item"):
+                    validate_bundle(bytes(data))
+
 
 class DynamicStorageTests(unittest.TestCase):
     def test_themes_and_nwa_share_first_fit_storage_without_fixed_reservation(self) -> None:
@@ -330,6 +434,20 @@ class DynamicStorageTests(unittest.TestCase):
                 )
                 self.assertEqual(rebuilt, bundle)
 
+    def test_kernel_model_refuses_oversize_or_non_contiguous_v3_reservation(self) -> None:
+        self.assertIsNone(ThemeProtocol(DynamicStorage()).init_theme(MAX_V3 + 1))
+
+        storage = DynamicStorage()
+        before_settings = SETTINGS - START
+        first = storage.reserve(before_settings)
+        self.assertIsNotNone(first)
+        storage.install(first, before_settings, "nwa")
+        after_settings = END - (SETTINGS + SECTOR)
+        second = storage.reserve(after_settings)
+        self.assertIsNotNone(second)
+        storage.install(second, after_settings, "nwa")
+        self.assertIsNone(ThemeProtocol(storage).init_theme(SECTOR))
+
 
 class SourceContractTests(unittest.TestCase):
     def test_kernel_and_browser_use_two_phase_theme_protocol(self) -> None:
@@ -342,7 +460,7 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("requestThemePlacement", web)
         self.assertIn("USB.initTheme", web)
         self.assertIn("USB.theme", web)
-        self.assertIn("version === 2", web)
+        self.assertIn("[1, 2, 3].includes(version)", web)
 
     def test_kernel_usb_preflight_accepts_scripted_lcth_v2(self) -> None:
         kernel = (ROOT / "kernel/src/usb.rs").read_text()
@@ -353,7 +471,7 @@ class SourceContractTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<H", first_block, 13)[0], 2)
         self.assertIn(
             "u16::from_le_bytes(data[4..6].try_into().unwrap()),\n"
-            "                            1 | 2",
+            "                            1 | 2 | 3",
             kernel,
         )
 
@@ -392,11 +510,28 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("address.checked_add(SECTOR_SIZE) == Some(end)", storage)
         self.assertIn("key == librecalc_abi::setting::ACTIVE_THEME", syscalls)
 
-    def test_theme_size_is_bounded_to_one_sector_in_kernel_and_browser(self) -> None:
+    def test_theme_v3_size_is_bounded_to_one_mebibyte_in_kernel_and_browser(self) -> None:
         theme = (ROOT / "kernel/src/theme.rs").read_text()
         web = (ROOT / "web/usb.js").read_text()
-        self.assertIn("const MAX_SIZE: u32 = storage::SECTOR_SIZE", theme)
-        self.assertIn("data.byteLength > 0x10000", web)
+        self.assertIn("const MAX_SIZE_V3: u32 = 0x10_0000", theme)
+        self.assertIn("version === 3 ? 0x100000 : 0x10000", web)
+
+    def test_launcher_abi_is_connected_from_kernel_to_home(self) -> None:
+        syscalls = (ROOT / "kernel/abi/src/syscalls.rs").read_text()
+        theme = (ROOT / "kernel/src/theme.rs").read_text()
+        home = (ROOT / "apps/home/src/lib.rs").read_text()
+        self.assertIn("0x2E => fn theme_launcher", syscalls)
+        self.assertIn("pub(crate) fn launcher", theme)
+        self.assertIn("librecalc_abi::theme_launcher", home)
+        self.assertIn(".place(rect)", home)
+
+    def test_home_refreshes_launcher_and_keeps_focused_labels_readable(self) -> None:
+        home = (ROOT / "apps/home/src/lib.rs").read_text()
+        self.assertNotIn("let custom = launcher();", home)
+        self.assertIn("graphite_ui::run(|ui| match launcher()", home)
+        self.assertIn("initialized_theme != info.theme_address", home)
+        self.assertIn("initialized_theme = 0", home)
+        self.assertIn("if focused {\n                    ui.theme.focus_text", home)
 
 
 if __name__ == "__main__":

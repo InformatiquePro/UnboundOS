@@ -18,10 +18,12 @@ Supporte l'anglais et le français, langue définis dans le fichier `locales.jso
   `nwlink`. Le kernel vérifie les sections, les relocations et les symboles
   EADK, puis l’installe dans le stockage NWA. Les applications sont ensuite
   ouvertes et supprimées depuis l’app système **NWA**.
-- **Thème** : bundle `.theme` produit par `tools/theme_builder.py`. Le navigateur
+- **Thème** : bundle `.theme` (LCTH v1/v2, 64 Kio) ou `.themes` (LCTH v3,
+  jusqu’à 1 Mio) produit par `tools/theme_builder.py`. Le navigateur
   envoie d’abord `INIT_THEME` avec la taille exacte. Le kernel répond avec un
   emplacement uniquement si la Flash partagée dispose de la place nécessaire,
-  puis n’autorise `SEND_THEME` que pour cette adresse et cette taille.
+  puis n’autorise `SEND_THEME` que pour cette adresse et cette taille. Une
+  réponse « espace insuffisant » arrête le transfert avant toute écriture.
 
 Les NWA et les thèmes partagent dynamiquement la zone située après le slot
 d’app utilisateur, autour de `0x90210000` : aucun espace fixe n’est réservé aux

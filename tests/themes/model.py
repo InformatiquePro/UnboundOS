@@ -6,9 +6,11 @@ import struct
 from dataclasses import dataclass
 
 MAGIC = b"LCTH"
-VERSIONS = {1, 2}
+VERSIONS = {1, 2, 3}
 HEADER_SIZE = 128
 SECTOR = 0x10000
+MAX_V2 = SECTOR
+MAX_V3 = 0x100000
 START = 0x90210000
 SETTINGS = 0x903F0000
 END = 0x90800000
@@ -74,7 +76,8 @@ def validate_bundle(data: bytes) -> dict[str, int | str]:
     magic, version, header_size, total, slot, expected, icons, flags = struct.unpack_from("<4sHHIIIHH", data)
     if magic != MAGIC or version not in VERSIONS or header_size != HEADER_SIZE or flags != 0:
         raise ValueError("unsupported header")
-    if total != len(data) or slot != rounded(total) or icons > 32:
+    maximum = MAX_V3 if version == 3 else MAX_V2
+    if total != len(data) or total > maximum or slot != rounded(total) or icons > 32:
         raise ValueError("invalid sizes")
     if HEADER_SIZE + icons * 16 > total:
         raise ValueError("icon table outside bundle")
@@ -91,13 +94,14 @@ def validate_bundle(data: bytes) -> dict[str, int | str]:
         payload_end = max(payload_end, offset + length)
     color = 0
     scripts = 0
+    launcher_items = 0
     if version == 1:
         effect, trigger, count, radius, duration, color = struct.unpack_from("<BBBBHH", data, 112)
         if effect > 1 or trigger > 3 or count > 12 or radius > 48:
             raise ValueError("invalid effect")
         if effect and (trigger == 0 or count == 0 or not 80 <= duration <= 1200):
             raise ValueError("invalid effect duration")
-    else:
+    elif version == 2:
         script_offset, script_length, on_load, on_frame, on_click, abi, reserved = struct.unpack_from(
             "<IIHHHBB", data, 112
         )
@@ -114,6 +118,90 @@ def validate_bundle(data: bytes) -> dict[str, int | str]:
                 raise ValueError("script outside bundle")
             validate_script(data[script_offset:script_offset + script_length], hooks)
             scripts = sum(hook != 0xFFFF for hook in hooks)
+    else:
+        launcher_offset, launcher_length, launcher_abi, reserved, padding = struct.unpack_from(
+            "<IIHHI", data, 112
+        )
+        if launcher_abi != 1 or reserved or padding or launcher_offset < payload_end:
+            raise ValueError("invalid launcher descriptor")
+        if launcher_length < 32 or launcher_offset + launcher_length > total:
+            raise ValueError("launcher outside bundle")
+        (
+            launcher_magic,
+            abi,
+            meta_size,
+            launcher_items,
+            item_size,
+            launcher_flags,
+            initial_focus,
+            script_offset,
+            script_length,
+            on_load,
+            on_frame,
+            on_click,
+            script_abi,
+            script_reserved,
+        ) = struct.unpack_from("<4sHHHHHHIIHHHBB", data, launcher_offset)
+        if (
+            launcher_magic != b"LCV3"
+            or abi != 1
+            or meta_size != 32
+            or not 1 <= launcher_items <= 64
+            or item_size != 32
+            or launcher_flags & ~1
+            or initial_focus >= launcher_items
+            or launcher_length != meta_size + launcher_items * item_size
+        ):
+            raise ValueError("invalid launcher metadata")
+        for index in range(launcher_items):
+            item = struct.unpack_from(
+                "<IIhhhh4BH6BH2B", data, launcher_offset + meta_size + index * item_size
+            )
+            x, y, width, height = item[2:6]
+            neighbors = item[6:10]
+            flags = item[10]
+            background, text, radius, icon_size, font, animation = item[11:17]
+            duration, amount, item_reserved = item[17:20]
+            if (
+                width <= 0
+                or height <= 0
+                or x < 0
+                or y < 0
+                or x + width > 320
+                or y + height > 240
+                or any(neighbor != 0xFF and neighbor >= launcher_items for neighbor in neighbors)
+                or flags & ~0xF
+                or flags & 0x3 == 0
+                or (background != 0xFF and background > 8)
+                or text > 8
+                or radius > 64
+                or not 8 <= icon_size <= 64
+                or font > 2
+                or animation > 2
+                or duration > 1000
+                or amount > 24
+                or item_reserved
+            ):
+                raise ValueError("invalid launcher item")
+        hooks = (on_load, on_frame, on_click)
+        if script_abi != 1 or script_reserved:
+            raise ValueError("invalid script ABI")
+        if script_length == 0:
+            if script_offset != 0 or any(hook != 0xFFFF for hook in hooks):
+                raise ValueError("invalid empty script")
+        else:
+            script_last = script_offset + script_length - 1
+            if (
+                script_offset % 4
+                or script_offset < launcher_offset + launcher_length
+                or script_offset + script_length > total
+                or script_length > SECTOR
+                or script_offset // SECTOR != script_last // SECTOR
+                or all(hook == 0xFFFF for hook in hooks)
+            ):
+                raise ValueError("script outside bundle")
+            validate_script(data[script_offset:script_offset + script_length], hooks)
+            scripts = sum(hook != 0xFFFF for hook in hooks)
     name = data[24:56].split(b"\0", 1)[0].decode("utf-8")
     return {
         "total": total,
@@ -122,6 +210,7 @@ def validate_bundle(data: bytes) -> dict[str, int | str]:
         "name": name,
         "version": version,
         "scripts": scripts,
+        "launcher_items": launcher_items,
         "color": color,
     }
 
@@ -167,7 +256,7 @@ class ThemeProtocol:
         self.reservation: tuple[int, int] | None = None
 
     def init_theme(self, length: int) -> int | None:
-        if length <= 0 or self.reservation is not None:
+        if length <= 0 or length > MAX_V3 or self.reservation is not None:
             return None
         address = self.storage.reserve(length)
         if address is not None:

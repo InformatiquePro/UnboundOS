@@ -17,11 +17,22 @@ MAGIC = b"LCTH"
 HEADER_SIZE = 128
 ICON_SIZE = 24
 SECTOR_SIZE = 0x10000
+MAX_BUNDLE_SIZE = 0x100000
 COLORS = ("background", "surface", "track", "text", "secondary", "accent", "focus", "ring", "focus_text")
 TRIGGERS = {"focus": 1, "activate": 2, "focus_and_activate": 3}
 SCRIPT_HOOKS = ("on_load", "on_frame", "on_click")
 SCRIPT_ABI = 1
 NO_HOOK = 0xFFFF
+V3_ABI = 1
+V3_META_MAGIC = b"LCV3"
+V3_META_SIZE = 32
+V3_ITEM_SIZE = 32
+V3_MAX_ITEMS = 64
+V3_AUTO = 0xFF
+V3_ITEM_FLAGS = {"icon": 1, "label": 2, "row": 4, "highlight": 8}
+V3_ANIMATIONS = {"none": 0, "scale": 1, "lift": 2}
+V3_FONTS = {"small": 0, "body": 1, "title": 2}
+V3_COLOR_INDEX = {name: index for index, name in enumerate(COLORS)} | {"transparent": 0xFF}
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -72,10 +83,10 @@ def contained_file(folder: Path, relative: object, field: str, suffixes: set[str
     return path
 
 
-def icon_bytes(path: Path, surface: str) -> bytes:
+def icon_bytes(path: Path, surface: str, size: int = ICON_SIZE) -> bytes:
     with Image.open(path) as source:
         source.load()
-        image = ImageOps.fit(source.convert("RGBA"), (ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)
+        image = ImageOps.fit(source.convert("RGBA"), (size, size), Image.Resampling.LANCZOS)
     background = Image.new("RGBA", image.size, surface + "ff")
     pixels = Image.alpha_composite(background, image).convert("RGB")
     output = bytearray()
@@ -83,6 +94,157 @@ def icon_bytes(path: Path, surface: str) -> bytes:
     for red, green, blue in pixel_values:
         output += struct.pack("<H", ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3))
     return bytes(output)
+
+
+def strict_object(raw: object, field: str, allowed: set[str]) -> dict[str, object]:
+    if not isinstance(raw, dict):
+        raise fail(f"{field} must be an object")
+    unknown = set(raw) - allowed
+    if unknown:
+        raise fail(f"{field} contains unknown fields: {', '.join(sorted(unknown))}")
+    return raw
+
+
+def launcher_rect(raw: object, field: str) -> tuple[int, int, int, int]:
+    if not isinstance(raw, list) or len(raw) != 4 or any(not isinstance(value, int) for value in raw):
+        raise fail(f"{field} must be [x, y, width, height]")
+    x, y, width, height = raw
+    if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > 320 or y + height > 240:
+        raise fail(f"{field} must stay inside the 320x240 screen")
+    return x, y, width, height
+
+
+def launcher_color(raw: object, field: str, default: str) -> int:
+    value = default if raw is None else raw
+    if not isinstance(value, str) or value not in V3_COLOR_INDEX:
+        raise fail(f"{field} must name a theme color or transparent")
+    return V3_COLOR_INDEX[value]
+
+
+def launcher_block(raw: object) -> tuple[int, int, bytes]:
+    launcher = strict_object(raw, "launcher", {"status_bar", "initial", "items"})
+    items = launcher.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= V3_MAX_ITEMS:
+        raise fail(f"launcher.items must contain between 1 and {V3_MAX_ITEMS} entries")
+    parsed: list[dict[str, object]] = []
+    ids: dict[str, int] = {}
+    for index, item_raw in enumerate(items):
+        field = f"launcher.items[{index}]"
+        item = strict_object(
+            item_raw,
+            field,
+            {"id", "app", "launch", "rect", "navigation", "style", "animation"},
+        )
+        item_id = item.get("id")
+        if not isinstance(item_id, str) or not item_id or item_id in ids:
+            raise fail(f"{field}.id must be a unique non-empty string")
+        app = item.get("app")
+        if not isinstance(app, str) or not app:
+            raise fail(f"{field}.app must be an app name or *")
+        ids[item_id] = index
+        parsed.append(item)
+
+    initial = launcher.get("initial", parsed[0]["id"])
+    if not isinstance(initial, str) or initial not in ids:
+        raise fail("launcher.initial must reference an item id")
+    records = bytearray()
+    for index, item in enumerate(parsed):
+        field = f"launcher.items[{index}]"
+        app = item["app"]
+        app_key = 0 if app == "*" else app_hash(app)
+        launch = item.get("launch", "displayed")
+        if launch == "displayed":
+            launch_key = 0
+        elif launch == "none":
+            launch_key = 0xFFFFFFFF
+        elif isinstance(launch, str) and launch:
+            launch_key = app_hash(launch)
+        else:
+            raise fail(f"{field}.launch must be displayed, none, or an app name")
+        x, y, width, height = launcher_rect(item.get("rect"), f"{field}.rect")
+
+        navigation = strict_object(
+            item.get("navigation", {}),
+            f"{field}.navigation",
+            {"left", "right", "up", "down"},
+        )
+        neighbors = []
+        for direction in ("left", "right", "up", "down"):
+            target = navigation.get(direction)
+            if target is None or target == "auto":
+                neighbors.append(V3_AUTO)
+            elif isinstance(target, str) and target in ids:
+                neighbors.append(ids[target])
+            else:
+                raise fail(f"{field}.navigation.{direction} must reference an item id or auto")
+
+        style = strict_object(
+            item.get("style", {}),
+            f"{field}.style",
+            {"show", "content", "background", "text", "radius", "icon_size", "font", "highlight"},
+        )
+        show = style.get("show", ["icon", "label"])
+        if not isinstance(show, list) or any(value not in {"icon", "label"} for value in show):
+            raise fail(f"{field}.style.show must contain icon and/or label")
+        content = style.get("content", "column")
+        if content not in {"column", "row"}:
+            raise fail(f"{field}.style.content must be column or row")
+        flags = sum(V3_ITEM_FLAGS[value] for value in set(show))
+        flags |= V3_ITEM_FLAGS["row"] if content == "row" else 0
+        highlight = style.get("highlight", True)
+        if not isinstance(highlight, bool):
+            raise fail(f"{field}.style.highlight must be true or false")
+        flags |= V3_ITEM_FLAGS["highlight"] if highlight else 0
+        radius = style.get("radius", 14)
+        icon_size = style.get("icon_size", ICON_SIZE)
+        font = style.get("font", "body")
+        if not isinstance(radius, int) or not 0 <= radius <= 64:
+            raise fail(f"{field}.style.radius must be between 0 and 64")
+        if not isinstance(icon_size, int) or not 8 <= icon_size <= 64:
+            raise fail(f"{field}.style.icon_size must be between 8 and 64")
+        if font not in V3_FONTS:
+            raise fail(f"{field}.style.font must be small, body, or title")
+
+        animation = strict_object(
+            item.get("animation", {}),
+            f"{field}.animation",
+            {"type", "duration_ms", "amount"},
+        )
+        animation_type = animation.get("type", "scale")
+        duration = animation.get("duration_ms", 160)
+        amount = animation.get("amount", 4)
+        if animation_type not in V3_ANIMATIONS:
+            raise fail(f"{field}.animation.type must be none, scale, or lift")
+        if not isinstance(duration, int) or not 0 <= duration <= 1000:
+            raise fail(f"{field}.animation.duration_ms must be between 0 and 1000")
+        if not isinstance(amount, int) or not 0 <= amount <= 24:
+            raise fail(f"{field}.animation.amount must be between 0 and 24")
+
+        records += struct.pack(
+            "<IIhhhh4BH6BH2B",
+            app_key,
+            launch_key,
+            x,
+            y,
+            width,
+            height,
+            *neighbors,
+            flags,
+            launcher_color(style.get("background"), f"{field}.style.background", "surface"),
+            launcher_color(style.get("text"), f"{field}.style.text", "text"),
+            radius,
+            icon_size,
+            V3_FONTS[font],
+            V3_ANIMATIONS[animation_type],
+            duration,
+            amount,
+            0,
+        )
+    status_bar = launcher.get("status_bar", False)
+    if not isinstance(status_bar, bool):
+        raise fail("launcher.status_bar must be true or false")
+    flags = 1 if status_bar else 0
+    return flags, ids[initial], bytes(records)
 
 
 def effect_bytes(raw: object) -> bytes:
@@ -274,8 +436,8 @@ def build(manifest_path: Path, output_path: Path | None = None) -> Path:
     manifest_path = manifest_path.resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     schema = manifest.get("schema") if isinstance(manifest, dict) else None
-    if schema not in {1, 2}:
-        raise fail("main.json must be an object with schema 1 or 2")
+    if schema not in {1, 2, 3}:
+        raise fail("main.json must be an object with schema 1, 2, or 3")
     theme_id = manifest.get("id")
     if not isinstance(theme_id, str) or not theme_id or any(
         character not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for character in theme_id
@@ -288,51 +450,102 @@ def build(manifest_path: Path, output_path: Path | None = None) -> Path:
     icons = manifest.get("icons", {})
     if not isinstance(icons, dict) or len(icons) > 32:
         raise fail("icons must be an object containing at most 32 entries")
-    records: list[tuple[int, bytes]] = []
+    records: list[tuple[int, bytes, int, int]] = []
     for name, relative in icons.items():
         if not isinstance(name, str):
             raise fail("icon names must be strings")
-        path = contained_file(manifest_path.parent, relative, f"icon {name}", {".png", ".jpg", ".jpeg"})
-        records.append((app_hash(name), icon_bytes(path, colors["surface"])))
-    if len({key for key, _ in records}) != len(records):
+        size = ICON_SIZE
+        source = relative
+        if schema == 3 and isinstance(relative, dict):
+            icon = strict_object(relative, f"icon {name}", {"file", "size"})
+            source = icon.get("file")
+            size = icon.get("size", ICON_SIZE)
+            if not isinstance(size, int) or not 8 <= size <= 64:
+                raise fail(f"icon {name}.size must be between 8 and 64")
+        path = contained_file(manifest_path.parent, source, f"icon {name}", {".png", ".jpg", ".jpeg"})
+        records.append((app_hash(name), icon_bytes(path, colors["surface"], size), size, size))
+    if len({key for key, *_ in records}) != len(records):
         raise fail("two icon names have the same hash")
-    script, entries = compile_scripts(manifest_path.parent, manifest.get("scripts") if schema == 2 else None)
+    script, entries = compile_scripts(manifest_path.parent, manifest.get("scripts") if schema in {2, 3} else None)
     if schema == 1 and "scripts" in manifest:
-        raise fail("Rust scripts require schema 2")
-    if schema == 2 and "effect" in manifest:
-        raise fail("schema 2 uses scripts instead of the legacy effect field")
+        raise fail("Rust scripts require schema 2 or 3")
+    if schema in {2, 3} and "effect" in manifest:
+        raise fail(f"schema {schema} uses scripts instead of the legacy effect field")
+    if schema == 3 and "launcher" not in manifest:
+        raise fail("schema 3 requires a launcher object")
+    if schema != 3 and "launcher" in manifest:
+        raise fail("launcher requires schema 3")
 
     table_size = len(records) * 16
     data_offset = HEADER_SIZE + table_size
     table = bytearray()
     payload = bytearray()
-    for key, pixels in sorted(records):
+    for key, pixels, width, height in sorted(records):
         offset = data_offset + len(payload)
-        table += struct.pack("<IIHHI", key, offset, ICON_SIZE, ICON_SIZE, len(pixels))
+        table += struct.pack("<IIHHI", key, offset, width, height, len(pixels))
         payload += pixels
     content = bytearray(table + payload)
     script_offset = 0
+    launcher_offset = 0
+    launcher_length = 0
+    launcher_header_at = 0
+    if schema == 3:
+        launcher_flags, initial_focus, launcher_items = launcher_block(manifest["launcher"])
+        content.extend(bytes((-HEADER_SIZE - len(content)) % 4))
+        launcher_offset = HEADER_SIZE + len(content)
+        launcher_length = V3_META_SIZE + len(launcher_items)
+        launcher_header_at = len(content)
+        content.extend(bytes(V3_META_SIZE))
+        content.extend(launcher_items)
     if script:
         content.extend(bytes((-HEADER_SIZE - len(content)) % 4))
         script_offset = HEADER_SIZE + len(content)
+        if len(script) > SECTOR_SIZE:
+            raise fail(f"compiled theme script is {len(script)} bytes; scripts are limited to {SECTOR_SIZE} bytes")
+        if script_offset % SECTOR_SIZE + len(script) > SECTOR_SIZE:
+            content.extend(bytes(SECTOR_SIZE - script_offset % SECTOR_SIZE))
+            script_offset = HEADER_SIZE + len(content)
         content.extend(script)
+    hooks = [entries.get(name, NO_HOOK) for name in SCRIPT_HOOKS]
+    if schema == 3:
+        struct.pack_into(
+            "<4sHHHHHHIIHHHBB",
+            content,
+            launcher_header_at,
+            V3_META_MAGIC,
+            V3_ABI,
+            V3_META_SIZE,
+            len(launcher_items) // V3_ITEM_SIZE,
+            V3_ITEM_SIZE,
+            launcher_flags,
+            initial_focus,
+            script_offset,
+            len(script),
+            *hooks,
+            SCRIPT_ABI,
+            0,
+        )
     total_size = HEADER_SIZE + len(content)
-    if total_size > SECTOR_SIZE:
-        raise fail(f"theme is {total_size} bytes; v{schema} bundles are limited to {SECTOR_SIZE} bytes")
+    maximum = MAX_BUNDLE_SIZE if schema == 3 else SECTOR_SIZE
+    if total_size > maximum:
+        raise fail(f"theme is {total_size} bytes; v{schema} bundles are limited to {maximum} bytes")
+    slot_size = (total_size + SECTOR_SIZE - 1) // SECTOR_SIZE * SECTOR_SIZE
     header = bytearray(HEADER_SIZE)
-    struct.pack_into("<4sHHIIIHH", header, 0, MAGIC, schema, HEADER_SIZE, total_size, SECTOR_SIZE, 0, len(records), 0)
+    struct.pack_into("<4sHHIIIHH", header, 0, MAGIC, schema, HEADER_SIZE, total_size, slot_size, 0, len(records), 0)
     header[24:56] = fixed_text(manifest.get("name"), 32, "name")
     header[56:88] = fixed_text(manifest.get("author"), 32, "author")
     struct.pack_into("<9H", header, 88, *palette)
     if schema == 1:
         header[112:128] = effect_bytes(manifest.get("effect"))
-    else:
-        hooks = [entries.get(name, NO_HOOK) for name in SCRIPT_HOOKS]
+    elif schema == 2:
         struct.pack_into("<IIHHHBB", header, 112, script_offset, len(script), *hooks, SCRIPT_ABI, 0)
+    else:
+        struct.pack_into("<IIHHI", header, 112, launcher_offset, launcher_length, V3_ABI, 0, 0)
     bundle = header + content
     checksum_data = bundle[:16] + bytes(4) + bundle[20:]
     struct.pack_into("<I", bundle, 16, fnv1a(checksum_data))
-    destination = output_path or manifest_path.with_name(f"{theme_id}.theme")
+    suffix = ".themes" if schema == 3 else ".theme"
+    destination = output_path or manifest_path.with_name(f"{theme_id}{suffix}")
     destination.write_bytes(bundle)
     return destination
 

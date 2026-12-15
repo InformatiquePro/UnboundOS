@@ -21,7 +21,7 @@ Are you a developer and would you like to port your app to UnboundOS? see the ex
 *Note : many LibreCalc apps can be compatible, the basics being the same. However, a compatibility check remains necessary.*
 
 ## Themes
-You can flash themes for UnboundOS—provided they are in .theme format—using the [web-based flasher](https://unboundos.charles-elie.fr/).  
+You can flash LCTH v1/v2 `.theme` bundles and LCTH v3 `.themes` bundles (up to 1 MiB) using the [web-based flasher](https://unboundos.charles-elie.fr/).
 Do you want to create your own theme? 
 Do you want to create your themes graphically? You can try out the [web-based editor](https://unboundos.charles-elie.fr/editor/).  
 If you are using Firefox, you must enable `dom.webgpu.enabled` as well as `gfx.webrender.all` (You can enable this in about:config).  

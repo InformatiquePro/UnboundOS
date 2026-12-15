@@ -6,7 +6,10 @@ use core::{
 };
 
 use librecalc_abi::{
-    Error, ThemeEffect, ThemeIcon, ThemeInfo, ThemePalette, ThemeScriptInfo, setting,
+    Error, THEME_COLOR_TRANSPARENT, THEME_LAUNCHER_ABI, THEME_LAUNCHER_AUTO,
+    THEME_LAUNCHER_MAX_ITEMS, ThemeEffect, ThemeIcon, ThemeInfo, ThemeLauncherInfo,
+    ThemeLauncherItem, ThemePalette, ThemeScriptInfo, launcher_animation, launcher_flag,
+    launcher_item_flag, setting,
 };
 
 use crate::{settings, storage};
@@ -14,11 +17,16 @@ use crate::{settings, storage};
 const MAGIC: [u8; 4] = *b"LCTH";
 const VERSION_1: u16 = 1;
 const VERSION_2: u16 = 2;
+const VERSION_3: u16 = 3;
 const FLAG_RELOCATED: u16 = 1;
 const HEADER_SIZE: u16 = 128;
 const ICON_ENTRY_SIZE: u32 = 16;
 const MAX_ICONS: u16 = 32;
-const MAX_SIZE: u32 = storage::SECTOR_SIZE;
+const MAX_SIZE_V2: u32 = storage::SECTOR_SIZE;
+const MAX_SIZE_V3: u32 = 0x10_0000;
+const V3_META_MAGIC: [u8; 4] = *b"LCV3";
+const V3_META_SIZE: u16 = 32;
+const V3_ITEM_SIZE: u16 = 32;
 static VALIDATED_ACTIVE: AtomicU32 = AtomicU32::new(0);
 
 #[repr(C)]
@@ -39,7 +47,27 @@ struct Header {
     extension: [u8; 16],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct V3Meta {
+    magic: [u8; 4],
+    abi: u16,
+    header_size: u16,
+    item_count: u16,
+    item_size: u16,
+    flags: u16,
+    initial_focus: u16,
+    script_offset: u32,
+    script_length: u32,
+    on_load: u16,
+    on_frame: u16,
+    on_click: u16,
+    script_abi: u8,
+    reserved: u8,
+}
+
 const _: () = assert!(core::mem::size_of::<Header>() == HEADER_SIZE as usize);
+const _: () = assert!(core::mem::size_of::<V3Meta>() == V3_META_SIZE as usize);
 
 fn bytes(address: u32, length: u32) -> &'static [u8] {
     unsafe { core::slice::from_raw_parts(address as *const u8, length as usize) }
@@ -59,16 +87,21 @@ fn header(address: u32, installed: bool) -> Option<Header> {
         .checked_add(u32::from(value.icon_count).checked_mul(ICON_ENTRY_SIZE)?)?;
     let flags = match (value.version, installed) {
         (VERSION_1, _) => 0,
-        (VERSION_2, false) => 0,
-        (VERSION_2, true) => FLAG_RELOCATED,
+        (VERSION_2 | VERSION_3, false) => 0,
+        (VERSION_2 | VERSION_3, true) => FLAG_RELOCATED,
         _ => return None,
+    };
+    let maximum = if value.version == VERSION_3 {
+        MAX_SIZE_V3
+    } else {
+        MAX_SIZE_V2
     };
     (value.magic == MAGIC
         && value.header_size == HEADER_SIZE
         && value.icon_count <= MAX_ICONS
         && value.flags == flags
         && value.total_size >= table_end
-        && value.total_size <= MAX_SIZE
+        && value.total_size <= maximum
         && value.total_size <= value.slot_size
         && storage::slot_size(value.total_size) == Some(value.slot_size)
         && end <= librecalc_abi::NWA_END
@@ -88,6 +121,103 @@ fn descriptor(value: &Header) -> crate::theme_script::Descriptor {
         abi: raw[14],
         reserved: raw[15],
     }
+}
+
+fn v3_meta(address: u32, value: &Header) -> Option<(u32, V3Meta)> {
+    let raw = value.extension;
+    let offset = u32::from_le_bytes(raw[0..4].try_into().ok()?);
+    let length = u32::from_le_bytes(raw[4..8].try_into().ok()?);
+    let abi = u16::from_le_bytes(raw[8..10].try_into().ok()?);
+    let reserved = u16::from_le_bytes(raw[10..12].try_into().ok()?);
+    let reserved2 = u32::from_le_bytes(raw[12..16].try_into().ok()?);
+    let end = offset.checked_add(length)?;
+    if abi != THEME_LAUNCHER_ABI
+        || reserved != 0
+        || reserved2 != 0
+        || !offset.is_multiple_of(4)
+        || end > value.total_size
+    {
+        return None;
+    }
+    let meta = unsafe { (address.checked_add(offset)? as *const V3Meta).read_unaligned() };
+    let expected = u32::from(V3_META_SIZE)
+        .checked_add(u32::from(meta.item_count).checked_mul(u32::from(V3_ITEM_SIZE))?)?;
+    (meta.magic == V3_META_MAGIC
+        && meta.abi == THEME_LAUNCHER_ABI
+        && meta.header_size == V3_META_SIZE
+        && meta.item_size == V3_ITEM_SIZE
+        && usize::from(meta.item_count) <= THEME_LAUNCHER_MAX_ITEMS
+        && meta.item_count != 0
+        && meta.initial_focus < meta.item_count
+        && meta.flags & !launcher_flag::STATUS_BAR == 0
+        && meta.reserved == 0
+        && length == expected)
+        .then_some((offset, meta))
+}
+
+fn v3_descriptor(address: u32, value: &Header) -> Option<crate::theme_script::Descriptor> {
+    let (_, meta) = v3_meta(address, value)?;
+    Some(crate::theme_script::Descriptor {
+        offset: meta.script_offset,
+        length: meta.script_length,
+        on_load: meta.on_load,
+        on_frame: meta.on_frame,
+        on_click: meta.on_click,
+        abi: meta.script_abi,
+        reserved: meta.reserved,
+    })
+}
+
+fn script_descriptor(address: u32, value: &Header) -> Option<crate::theme_script::Descriptor> {
+    match value.version {
+        VERSION_2 => Some(descriptor(value)),
+        VERSION_3 => v3_descriptor(address, value),
+        _ => None,
+    }
+}
+
+fn launcher_item(address: u32, meta_offset: u32, index: u16) -> Option<ThemeLauncherItem> {
+    let offset = meta_offset
+        .checked_add(u32::from(V3_META_SIZE))?
+        .checked_add(u32::from(index).checked_mul(u32::from(V3_ITEM_SIZE))?)?;
+    Some(unsafe { (address.checked_add(offset)? as *const ThemeLauncherItem).read_unaligned() })
+}
+
+fn launcher_item_valid(item: &ThemeLauncherItem, count: u16) -> bool {
+    let known_flags = launcher_item_flag::SHOW_ICON
+        | launcher_item_flag::SHOW_LABEL
+        | launcher_item_flag::CONTENT_ROW
+        | launcher_item_flag::HIGHLIGHT;
+    let rect = item.rect;
+    let inside = rect.x >= 0
+        && rect.y >= 0
+        && rect.width > 0
+        && rect.height > 0
+        && i32::from(rect.x) + i32::from(rect.width) <= 320
+        && i32::from(rect.y) + i32::from(rect.height) <= 240;
+    let neighbors = item
+        .neighbors
+        .iter()
+        .all(|&neighbor| neighbor == THEME_LAUNCHER_AUTO || u16::from(neighbor) < count);
+    let colors =
+        (item.background == THEME_COLOR_TRANSPARENT || item.background < 9) && item.text_color < 9;
+    let animation = matches!(
+        item.animation,
+        launcher_animation::NONE | launcher_animation::SCALE | launcher_animation::LIFT
+    ) && item.animation_ms <= 1000
+        && item.animation_amount <= 24
+        && (item.animation == launcher_animation::NONE
+            || (item.animation_ms != 0 && item.animation_amount != 0));
+    inside
+        && neighbors
+        && colors
+        && item.flags & !known_flags == 0
+        && item.flags & (launcher_item_flag::SHOW_ICON | launcher_item_flag::SHOW_LABEL) != 0
+        && item.radius <= 64
+        && (8..=64).contains(&item.icon_size)
+        && item.font <= 2
+        && animation
+        && item.reserved == 0
 }
 
 fn payload_valid(address: u32, value: &Header) -> bool {
@@ -121,8 +251,37 @@ fn payload_valid(address: u32, value: &Header) -> bool {
         }
         data_end = data_end.max(end);
     }
-    if value.version == VERSION_2 {
-        let script = descriptor(value);
+    if matches!(value.version, VERSION_2 | VERSION_3) {
+        let Some(script) = script_descriptor(address, value) else {
+            return false;
+        };
+        if value.version == VERSION_3 {
+            let Some((meta_offset, meta)) = v3_meta(address, value) else {
+                return false;
+            };
+            let meta_end = meta_offset
+                + u32::from(V3_META_SIZE)
+                + u32::from(meta.item_count) * u32::from(V3_ITEM_SIZE);
+            let script_crosses_sector = script.length != 0
+                && script
+                    .offset
+                    .checked_add(script.length - 1)
+                    .is_none_or(|last| {
+                        script.offset / storage::SECTOR_SIZE != last / storage::SECTOR_SIZE
+                    });
+            if meta_offset < data_end
+                || (0..meta.item_count).any(|index| {
+                    launcher_item(address, meta_offset, index)
+                        .is_none_or(|item| !launcher_item_valid(&item, meta.item_count))
+                })
+                || (script.length != 0
+                    && (script.offset < meta_end
+                        || script.length > storage::SECTOR_SIZE
+                        || script_crosses_sector))
+            {
+                return false;
+            }
+        }
         if script.length != 0 && script.offset < data_end {
             return false;
         }
@@ -190,7 +349,7 @@ fn active() -> Option<(u32, Header)> {
 }
 
 pub(crate) fn reserve(length: u32) -> Option<u32> {
-    (length <= MAX_SIZE)
+    (length <= MAX_SIZE_V3)
         .then(|| storage::reserve(length))
         .flatten()
 }
@@ -203,11 +362,15 @@ pub(crate) fn finalize(address: u32, length: u32) -> Result<(), Error> {
         );
         return Err(Error::EABI);
     };
-    if value.version == VERSION_2
-        && crate::theme_script::install(address, value.total_size, descriptor(&value)).is_err()
-    {
-        let _ = storage::erase(address, value.slot_size);
-        return Err(Error::EABI);
+    if matches!(value.version, VERSION_2 | VERSION_3) {
+        let Some(script) = script_descriptor(address, &value) else {
+            let _ = storage::erase(address, value.slot_size);
+            return Err(Error::EABI);
+        };
+        if crate::theme_script::install(address, value.total_size, script).is_err() {
+            let _ = storage::erase(address, value.slot_size);
+            return Err(Error::EABI);
+        }
     }
     if valid(address).is_none() {
         let _ = storage::erase(address, value.slot_size);
@@ -328,10 +491,10 @@ pub(crate) fn effect(output: &mut ThemeEffect) -> Result<u32, Error> {
 
 pub(crate) fn script(output: &mut ThemeScriptInfo) -> Result<u32, Error> {
     let (address, value) = active().ok_or(Error::ENOENT)?;
-    if value.version != VERSION_2 {
+    if !matches!(value.version, VERSION_2 | VERSION_3) {
         return Err(Error::ENOENT);
     }
-    let script = descriptor(&value);
+    let script = script_descriptor(address, &value).ok_or(Error::EABI)?;
     if script.length == 0 {
         return Err(Error::ENOENT);
     }
@@ -346,6 +509,23 @@ pub(crate) fn script(output: &mut ThemeScriptInfo) -> Result<u32, Error> {
         on_load: entry(script.on_load),
         on_frame: entry(script.on_frame),
         on_click: entry(script.on_click),
+    };
+    Ok(address)
+}
+
+pub(crate) fn launcher(output: &mut ThemeLauncherInfo) -> Result<u32, Error> {
+    let (address, value) = active().ok_or(Error::ENOENT)?;
+    if value.version != VERSION_3 {
+        return Err(Error::ENOENT);
+    }
+    let (offset, meta) = v3_meta(address, &value).ok_or(Error::EABI)?;
+    *output = ThemeLauncherInfo {
+        theme_address: address,
+        items_address: address + offset + u32::from(V3_META_SIZE),
+        item_count: meta.item_count,
+        flags: meta.flags,
+        initial_focus: meta.initial_focus,
+        reserved: 0,
     };
     Ok(address)
 }

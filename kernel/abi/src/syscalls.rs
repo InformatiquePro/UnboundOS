@@ -92,6 +92,10 @@ macro_rules! syscall_definitions {
                 let script = script.first_mut().ok_or(Error::EINVAL)?;
                 crate::theme::script(script)
             }
+            0x2E => fn theme_launcher(launcher: &mut [$crate::ThemeLauncherInfo]) -> u32 {
+                let launcher = launcher.first_mut().ok_or(Error::EINVAL)?;
+                crate::theme::launcher(launcher)
+            }
             0x26 => fn nwa_last_fault(info: &mut [$crate::NwaFault]) -> u32 {
                 let info = info.first_mut().ok_or(Error::EINVAL)?;
                 Ok(crate::process::take_nwa_fault(info))

@@ -1,0 +1,107 @@
+{
+  "schema": 3,
+  "id": "cupertino-deck",
+  "name": "Cupertino Deck",
+  "author": "UnboundOS",
+  "colors": {
+    "background": "#ececf2",
+    "surface": "#ffffff",
+    "track": "#d8d8e2",
+    "text": "#1c1c1e",
+    "secondary": "#636366",
+    "accent": "#0a84ff",
+    "focus": "#0a84ff",
+    "ring": "#5e5ce6",
+    "focus_text": "#1c1c1e"
+  },
+  "icons": {
+    "Calcul": { "file": "icons/calculation.png", "size": 40 },
+    "Grapheur": { "file": "icons/grapher.png", "size": 40 },
+    "Suites": { "file": "icons/sequences.png", "size": 28 },
+    "Elements": { "file": "icons/elements.png", "size": 28 },
+    "Units": { "file": "icons/units.png", "size": 28 },
+    "Redox": { "file": "icons/redox.png", "size": 28 },
+    "Horloge": { "file": "icons/clock.png", "size": 32 },
+    "Paramètres": { "file": "icons/settings.png", "size": 32 },
+    "NWA": { "file": "icons/nwa.png", "size": 32 },
+    "LED RGB": { "file": "icons/led.png", "size": 32 },
+    "UITest": { "file": "icons/uitest.png", "size": 32 }
+  },
+  "launcher": {
+    "status_bar": false,
+    "initial": "calculate",
+    "items": [
+      {
+        "id": "calculate", "app": "Calcul", "rect": [10, 10, 145, 72],
+        "navigation": { "left": "graph", "right": "graph", "up": "clock", "down": "sequences" },
+        "style": { "show": ["icon", "label"], "content": "row", "background": "surface", "text": "text", "radius": 18, "icon_size": 40, "font": "title", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 170, "amount": 3 }
+      },
+      {
+        "id": "graph", "app": "Grapheur", "rect": [165, 10, 145, 72],
+        "navigation": { "left": "calculate", "right": "calculate", "up": "settings", "down": "units" },
+        "style": { "show": ["icon", "label"], "content": "row", "background": "surface", "text": "text", "radius": 18, "icon_size": 40, "font": "title", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 170, "amount": 3 }
+      },
+      {
+        "id": "sequences", "app": "Suites", "rect": [10, 92, 68, 62],
+        "navigation": { "left": "redox", "right": "elements", "up": "calculate", "down": "clock" },
+        "style": { "show": ["icon", "label"], "content": "column", "background": "surface", "text": "text", "radius": 15, "icon_size": 28, "font": "small", "highlight": true },
+        "animation": { "type": "lift", "duration_ms": 140, "amount": 4 }
+      },
+      {
+        "id": "elements", "app": "Elements", "rect": [87, 92, 68, 62],
+        "navigation": { "left": "sequences", "right": "units", "up": "calculate", "down": "settings" },
+        "style": { "show": ["icon", "label"], "content": "column", "background": "surface", "text": "text", "radius": 15, "icon_size": 28, "font": "small", "highlight": true },
+        "animation": { "type": "lift", "duration_ms": 140, "amount": 4 }
+      },
+      {
+        "id": "units", "app": "Units", "rect": [165, 92, 68, 62],
+        "navigation": { "left": "elements", "right": "redox", "up": "graph", "down": "nwa" },
+        "style": { "show": ["icon", "label"], "content": "column", "background": "surface", "text": "text", "radius": 15, "icon_size": 28, "font": "small", "highlight": true },
+        "animation": { "type": "lift", "duration_ms": 140, "amount": 4 }
+      },
+      {
+        "id": "redox", "app": "Redox", "rect": [242, 92, 68, 62],
+        "navigation": { "left": "units", "right": "sequences", "up": "graph", "down": "led" },
+        "style": { "show": ["icon", "label"], "content": "column", "background": "surface", "text": "text", "radius": 15, "icon_size": 28, "font": "small", "highlight": true },
+        "animation": { "type": "lift", "duration_ms": 140, "amount": 4 }
+      },
+      {
+        "id": "clock", "app": "Horloge", "rect": [16, 170, 50, 56],
+        "navigation": { "left": "uitest", "right": "settings", "up": "sequences", "down": "calculate" },
+        "style": { "show": ["icon"], "content": "column", "background": "track", "text": "text", "radius": 18, "icon_size": 32, "font": "small", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 120, "amount": 2 }
+      },
+      {
+        "id": "settings", "app": "Paramètres", "rect": [75, 170, 50, 56],
+        "navigation": { "left": "clock", "right": "nwa", "up": "elements", "down": "graph" },
+        "style": { "show": ["icon"], "content": "column", "background": "track", "text": "text", "radius": 18, "icon_size": 32, "font": "small", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 120, "amount": 2 }
+      },
+      {
+        "id": "nwa", "app": "NWA", "rect": [135, 170, 50, 56],
+        "navigation": { "left": "settings", "right": "led", "up": "units", "down": "calculate" },
+        "style": { "show": ["icon"], "content": "column", "background": "track", "text": "text", "radius": 18, "icon_size": 32, "font": "small", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 120, "amount": 2 }
+      },
+      {
+        "id": "led", "app": "LED RGB", "rect": [195, 170, 50, 56],
+        "navigation": { "left": "nwa", "right": "uitest", "up": "redox", "down": "graph" },
+        "style": { "show": ["icon"], "content": "column", "background": "track", "text": "text", "radius": 18, "icon_size": 32, "font": "small", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 120, "amount": 2 }
+      },
+      {
+        "id": "uitest", "app": "UITest", "rect": [254, 170, 50, 56],
+        "navigation": { "left": "led", "right": "clock", "up": "redox", "down": "calculate" },
+        "style": { "show": ["icon"], "content": "column", "background": "track", "text": "text", "radius": 18, "icon_size": 32, "font": "small", "highlight": true },
+        "animation": { "type": "scale", "duration_ms": 120, "amount": 2 }
+      }
+    ]
+  },
+  "scripts": {
+    "on_load": "scripts/on_load.rs",
+    "on_frame": "scripts/on_frame.rs",
+    "on_click": "scripts/on_click.rs"
+  }
+}

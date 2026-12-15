@@ -522,7 +522,7 @@ fn process_packet(packet: &Packet) {
                         && &data[..4] == b"LCTH"
                         && matches!(
                             u16::from_le_bytes(data[4..6].try_into().unwrap()),
-                            1 | 2
+                            1 | 2 | 3
                         )
                         && u16::from_le_bytes(data[6..8].try_into().unwrap()) == 128
                 }
