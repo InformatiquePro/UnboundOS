@@ -193,7 +193,7 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
         match request {
             GET_VER => Some(env!("CARGO_PKG_VERSION").as_bytes()),
             GET_OS => Some(b"UnboundOS"),
-            GET_ABI => Some(b"1.3-Unbound"),
+            GET_ABI => Some(b"1.4-Unbound"),
             GET_HARDWARE => Some(b"Numworks N0120"),
             GET_TRANSFER_BLOCK => Some(b"256"),
             _ => None,
