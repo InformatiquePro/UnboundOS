@@ -4,7 +4,11 @@ UnboundOS is an experimental, independent operating system project for the
 NumWorks N0120 calculator.
 UnboundOS is a fork from LibreCalc
 
+<img width="697" height="634" alt="lg_color" src="https://github.com/user-attachments/assets/c9992110-0ae9-4afd-af30-e312ecd3476c" />
 
+
+
+*Create by the AI*
 
 ## Installation
 
@@ -96,7 +100,7 @@ The UnboundOS Project is not affiliated with, or endorsed by NumWorks SAS.
 UnboundOS is not intended for use during examinations and therefore does not comply with the French circular 2015-178.  
 We are not responsible for any fraudulent use of UnboundOS.  
   
-
-
-
 *Note : UnboundOS is do with AI*  
+<img width="590" height="93" alt="lg_black_name" src="https://github.com/user-attachments/assets/8f7aa0a8-169b-48fa-aacd-974c193a08ec" />
+
+
