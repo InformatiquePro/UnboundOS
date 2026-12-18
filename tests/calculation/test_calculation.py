@@ -160,6 +160,14 @@ class CalculationSourceContractTests(unittest.TestCase):
         self.assertGreaterEqual(source.count("ui.set_focus(0)"), 2)
         self.assertIn("app.modal = Modal::ToolboxCategories", source)
 
+    def test_approximation_is_computed_before_ans_and_assignment_are_committed(self) -> None:
+        source = (CALCULATION / "evaluation/native.rs").read_text()
+        approximate = source.index("math::eval_approx")
+        update_ans = source.index("math::set_ans")
+        update_variable = source.index("math::set_var")
+        self.assertLess(approximate, update_ans)
+        self.assertLess(approximate, update_variable)
+
     def test_empty_hint_is_short_and_points_to_toolbox_in_every_language(self) -> None:
         expected = {
             "fr": "Appuyez sur Toolbox pour tout voir.",

@@ -6,7 +6,7 @@ use alloc::string::String;
 
 use librecalc_math::{self as math, EvalSettings, MathErr, Scalar};
 
-use super::{Evaluator, error_label};
+use super::{error_label, Evaluator};
 use crate::history::Calculation;
 
 impl Evaluator {
@@ -41,13 +41,16 @@ impl Evaluator {
                     return false;
                 }
                 calculation.scalar = scalar;
-                math::set_ans(&mut self.context, scalar);
-                if let Some(variable) = assigned_variable {
-                    let _ = math::set_var(&mut self.context, variable, scalar);
-                }
                 format_scalar(scalar, &self.settings, true, &mut calculation.exact);
                 if let Ok(decimal) = math::eval_approx(&self.context, simplified, &self.settings) {
                     format_scalar(decimal, &self.settings, false, &mut calculation.decimal);
+                }
+                // Exact and approximate forms must observe the same state. In particular,
+                // updating Ans before eval_approx would make `Ans*20` use the new answer on
+                // its second pass (7/8, then Ans*20 used to display 35/2 ≈ 350).
+                math::set_ans(&mut self.context, scalar);
+                if let Some(variable) = assigned_variable {
+                    let _ = math::set_var(&mut self.context, variable, scalar);
                 }
                 true
             }

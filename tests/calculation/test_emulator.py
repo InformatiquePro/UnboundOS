@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
+from PIL import Image
+
 
 ROOT = Path(__file__).parents[2]
 DEFAULT_EMULATOR = ROOT.parent / "N0120-Emulator/target/dist/numworks-linux-x86_64"
@@ -123,6 +125,67 @@ class CalculationEmulatorTests(unittest.TestCase):
             )
         cls.toolbox_log = toolbox_replay.stdout
 
+        def replay_calculation(name: str, keys: list[str]) -> tuple[Path, str]:
+            frames = temporary / f"{name}-frames"
+            external = temporary / f"{name}-external.bin"
+            external.write_bytes(b"\xff")
+            replay = subprocess.run(
+                [
+                    str(cls.emulator),
+                    "--exercise",
+                    "build/librecalc.dfu",
+                    str(external),
+                    str(frames),
+                    *keys,
+                ],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=180,
+            )
+            if replay.returncode:
+                raise AssertionError(f"Calculation {name} replay failed:\n{replay.stdout}")
+            return frames, replay.stdout
+
+        shared_prefix = [
+            "4",   # Leave the bootloader.
+            "7",
+            "30",  # 7
+            "7",
+            "40",  # ÷
+            "7",
+            "31",  # 8
+            "52",  # EXE: 7/8
+            "7",
+        ]
+        cls.ans_frames, ans_log = replay_calculation(
+            "ans-regression",
+            [
+                *shared_prefix,
+                "51",  # Ans
+                "39",  # ×
+                "43",  # 2
+                "48",  # 0
+                "52",  # EXE: Ans×20
+                "7",
+            ],
+        )
+        cls.manual_frames, manual_log = replay_calculation(
+            "manual-reference",
+            [
+                *shared_prefix,
+                "44",  # 3
+                "37",  # 5
+                "40",  # ÷
+                "43",  # 2
+                "52",  # EXE: 35/2
+                "7",
+            ],
+        )
+        cls.ans_log = ans_log + manual_log
+
     @classmethod
     def tearDownClass(cls) -> None:
         if hasattr(cls, "temporary"):
@@ -133,6 +196,10 @@ class CalculationEmulatorTests(unittest.TestCase):
 
     def toolbox_frame(self, number: int, key: int) -> bytes:
         return (self.toolbox_frames / f"{number:02}-key-{key}.png").read_bytes()
+
+    def right_half(self, frames: Path, number: int, key: int) -> bytes:
+        with Image.open(frames / f"{number:02}-key-{key}.png") as frame:
+            return frame.crop((160, 0, 320, 240)).tobytes()
 
     def test_scientific_input_executes_without_fault(self) -> None:
         after_two = self.frame(3, 43)
@@ -169,6 +236,13 @@ class CalculationEmulatorTests(unittest.TestCase):
         self.assertGreater(len(cas_scrolled), 5_000)
         self.assertNotIn("unsupported instruction", self.toolbox_log)
         self.assertNotIn("fault", self.toolbox_log.lower())
+
+    def test_ans_uses_one_state_for_exact_and_decimal_results(self) -> None:
+        ans_result = self.right_half(self.ans_frames, 15, 7)
+        manual_result = self.right_half(self.manual_frames, 15, 7)
+        self.assertEqual(ans_result, manual_result)
+        self.assertNotIn("unsupported instruction", self.ans_log)
+        self.assertNotIn("fault", self.ans_log.lower())
 
 
 if __name__ == "__main__":
