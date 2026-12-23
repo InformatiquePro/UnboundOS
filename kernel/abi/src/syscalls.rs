@@ -11,7 +11,7 @@ macro_rules! syscall_definitions {
                 copy(env!("CARGO_PKG_VERSION"), buffer)
             }
             0x01 => fn abi_version(buffer: &mut [u8]) -> &str {
-                copy("1.4-Unbound", buffer)
+                copy("1.4.1-Unbound", buffer)
             }
             0x02 => fn reset() -> () {
                 n0120_hardware::reset()
