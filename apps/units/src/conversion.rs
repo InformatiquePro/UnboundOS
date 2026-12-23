@@ -27,6 +27,9 @@ pub fn convert_to(quantity: Quantity, unit: &str) -> Result<ConversionItem, Eval
         return Err(EvalError::IncompatibleTargetUnit);
     }
     let value = (quantity.value - parsed.offset) / parsed.factor;
+    if !value.is_finite() {
+        return Err(EvalError::NonFiniteResult);
+    }
     Ok(ConversionItem {
         unit_label: String::from(unit),
         formatted_value: format_number(value),

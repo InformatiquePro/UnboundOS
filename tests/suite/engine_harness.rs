@@ -148,4 +148,8 @@ fn graph_helpers_handle_negative_ranges_and_nice_steps() {
     assert_eq!(nice_step(f64::NAN), 1.0);
     assert_eq!(x_to_pixel(5.0, 0.0, 10.0, 300), 150);
     assert_eq!(y_to_pixel(0.0, -5.0, 5.0, 150), 75);
+    assert_eq!(nice_step(f64::from_bits(1)), f64::from_bits(1));
+    assert_eq!(nice_step(f64::MAX), f64::MAX);
+    assert_eq!(x_to_pixel(1.0, 1.0, 1.0, 300), 0);
+    assert_eq!(y_to_pixel(f64::NAN, -1.0, 1.0, 150), 0);
 }

@@ -5,15 +5,23 @@ pub(crate) fn nice_step(raw: f64) -> f64 {
         return 1.0;
     }
     let mut base = 1.0;
-    while base * 10.0 <= raw {
+    while base <= raw / 10.0 {
         base *= 10.0;
     }
     while base > raw {
-        base /= 10.0;
+        let next = base / 10.0;
+        if next == 0.0 {
+            return raw;
+        }
+        base = next;
     }
     for multiple in [1.0, 2.0, 5.0, 10.0] {
-        if base * multiple >= raw {
-            return base * multiple;
+        let candidate = base * multiple;
+        if !candidate.is_finite() {
+            return f64::MAX;
+        }
+        if candidate >= raw {
+            return candidate;
         }
     }
     base * 10.0
@@ -33,9 +41,15 @@ pub(crate) fn ceil_i32(value: f64) -> i32 {
 }
 
 pub(crate) fn x_to_pixel(value: f64, min: f64, max: f64, width: i16) -> i16 {
+    if !value.is_finite() || !min.is_finite() || !max.is_finite() || max <= min || width <= 0 {
+        return 0;
+    }
     (((value - min) / (max - min)) * f64::from(width)) as i16
 }
 
 pub(crate) fn y_to_pixel(value: f64, min: f64, max: f64, height: i16) -> i16 {
+    if !value.is_finite() || !min.is_finite() || !max.is_finite() || max <= min || height <= 0 {
+        return 0;
+    }
     (((max - value) / (max - min)) * f64::from(height)) as i16
 }

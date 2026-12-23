@@ -18,7 +18,11 @@ pub fn parse(tokens: &[Token]) -> Result<Quantity, EvalError> {
     if parser.position != tokens.len() {
         return Err(EvalError::UnexpectedSyntax);
     }
-    Ok(quantity)
+    if quantity.value.is_finite() {
+        Ok(quantity)
+    } else {
+        Err(EvalError::NonFiniteResult)
+    }
 }
 
 struct Parser<'a> {
@@ -90,15 +94,17 @@ impl Parser<'_> {
         match self.peek().cloned() {
             Some(Token::Minus) => {
                 self.position += 1;
-                if let Some(Token::Number(number)) = self.peek().cloned() {
+                if let (Some(Token::Number(number)), Some(Token::Unit(unit))) = (
+                    self.tokens.get(self.position).cloned(),
+                    self.tokens.get(self.position + 1).cloned(),
+                ) && parse_unit_expression(&unit)?.offset != 0.0
+                {
                     self.position += 1;
-                    let quantity = self.quantity_from_number(-number)?;
-                    self.apply_power(quantity)
-                } else {
-                    let mut quantity = self.parse_unary()?;
-                    quantity.value = -quantity.value;
-                    Ok(quantity)
+                    return self.quantity_from_number(-number);
                 }
+                let mut quantity = self.parse_unary()?;
+                quantity.value = -quantity.value;
+                Ok(quantity)
             }
             Some(Token::Plus) => {
                 self.position += 1;

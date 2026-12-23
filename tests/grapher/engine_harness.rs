@@ -4,12 +4,12 @@ mod constants {
     pub(crate) const TABLE_MAX_ROWS: usize = 1000;
 }
 
-#[path = "../../apps/grapher/src/numbers.rs"]
-mod numbers;
 #[path = "../../apps/grapher/src/formula.rs"]
 mod formula;
 #[path = "../../apps/grapher/src/graph_math.rs"]
 mod graph_math;
+#[path = "../../apps/grapher/src/numbers.rs"]
+mod numbers;
 
 use formula::exponent_flags;
 use graph_math::{nice_step, segment_is_continuous, x_to_pixel, y_to_pixel};
@@ -17,7 +17,10 @@ use numbers::{format_number, normalize_domain, normalize_values, parse_number, t
 
 fn assert_close(actual: f64, expected: f64) {
     let tolerance = 1e-12 * (1.0 + expected.abs());
-    assert!((actual - expected).abs() <= tolerance, "{actual} != {expected}");
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{actual} != {expected}"
+    );
 }
 
 #[test]
@@ -39,7 +42,9 @@ fn parses_user_number_formats() {
 
 #[test]
 fn rejects_malformed_or_non_finite_numbers() {
-    for input in ["", "+", ".", "1,2.3", "1e", "e3", "1e309", "1 2", "NaN", "inf"] {
+    for input in [
+        "", "+", ".", "1,2.3", "1e", "e3", "1e309", "1 2", "NaN", "inf",
+    ] {
         assert_eq!(parse_number(input), None, "{input:?}");
     }
 }
@@ -110,6 +115,23 @@ fn graph_grid_uses_nice_steps_and_consistent_coordinates() {
     assert_eq!(x_to_pixel(5.0, -5.0, 5.0, 300), 300);
     assert_eq!(y_to_pixel(2.5, -2.5, 2.5, 150), 0);
     assert_eq!(y_to_pixel(0.0, -2.5, 2.5, 150), 75);
+    assert_eq!(nice_step(f64::from_bits(1)), f64::from_bits(1));
+    assert_eq!(nice_step(f64::MAX), f64::MAX);
+    assert_eq!(x_to_pixel(1.0, 1.0, 1.0, 300), 0);
+    assert_eq!(y_to_pixel(f64::NAN, -1.0, 1.0, 150), 0);
+}
+
+#[test]
+fn normalization_keeps_extreme_equal_bounds_distinct_and_finite() {
+    let mut values = [f64::MAX, f64::MAX, 1.0];
+    normalize_values(&mut values);
+    assert!(values[0].is_finite() && values[1].is_finite());
+    assert!(values[0] < values[1]);
+
+    let mut domain = Some((f64::MAX, f64::MAX));
+    normalize_domain(&mut domain);
+    let (min, max) = domain.unwrap();
+    assert!(min.is_finite() && max.is_finite() && min < max);
 }
 
 #[test]

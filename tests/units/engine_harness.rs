@@ -1,17 +1,29 @@
 extern crate alloc;
 
-#[path = "../../apps/units/src/catalog.rs"] mod catalog;
-#[path = "../../apps/units/src/conversion.rs"] mod conversion;
-#[path = "../../apps/units/src/dimension.rs"] mod dimension;
-#[path = "../../apps/units/src/engine.rs"] mod engine;
-#[path = "../../apps/units/src/error.rs"] mod error;
-#[path = "../../apps/units/src/formatting.rs"] mod formatting;
-#[path = "../../apps/units/src/lexer.rs"] mod lexer;
-#[path = "../../apps/units/src/normalize.rs"] mod normalize;
-#[path = "../../apps/units/src/parser.rs"] mod parser;
-#[path = "../../apps/units/src/presets.rs"] mod presets;
-#[path = "../../apps/units/src/request.rs"] mod request;
-#[path = "../../apps/units/src/unit_parser.rs"] mod unit_parser;
+#[path = "../../apps/units/src/catalog.rs"]
+mod catalog;
+#[path = "../../apps/units/src/conversion.rs"]
+mod conversion;
+#[path = "../../apps/units/src/dimension.rs"]
+mod dimension;
+#[path = "../../apps/units/src/engine.rs"]
+mod engine;
+#[path = "../../apps/units/src/error.rs"]
+mod error;
+#[path = "../../apps/units/src/formatting.rs"]
+mod formatting;
+#[path = "../../apps/units/src/lexer.rs"]
+mod lexer;
+#[path = "../../apps/units/src/normalize.rs"]
+mod normalize;
+#[path = "../../apps/units/src/parser.rs"]
+mod parser;
+#[path = "../../apps/units/src/presets.rs"]
+mod presets;
+#[path = "../../apps/units/src/request.rs"]
+mod request;
+#[path = "../../apps/units/src/unit_parser.rs"]
+mod unit_parser;
 
 use engine::evaluate;
 use error::EvalError;
@@ -23,7 +35,11 @@ fn converted(input: &str) -> (String, String) {
 }
 
 fn assert_conversion(input: &str, value: &str, unit: &str) {
-    assert_eq!(converted(input), (String::from(value), String::from(unit)), "{input}");
+    assert_eq!(
+        converted(input),
+        (String::from(value), String::from(unit)),
+        "{input}"
+    );
 }
 
 #[test]
@@ -89,9 +105,8 @@ fn handles_expression_powers_and_all_presets() {
             Some(target) => format!("{} -> {target}", preset.expression),
             None => String::from(preset.expression),
         };
-        evaluate(&input, false).unwrap_or_else(|error| {
-            panic!("preset {:?} failed: {error:?}", preset.title_en)
-        });
+        evaluate(&input, false)
+            .unwrap_or_else(|error| panic!("preset {:?} failed: {error:?}", preset.title_en));
     }
 }
 
@@ -111,8 +126,14 @@ fn converts_temperatures_including_negative_values() {
 
 #[test]
 fn reports_unknown_and_incompatible_units_precisely() {
-    assert_eq!(evaluate("1 banane", false).unwrap_err(), EvalError::UnknownUnit);
-    assert_eq!(evaluate("1 m en banane", false).unwrap_err(), EvalError::UnknownTargetUnit);
+    assert_eq!(
+        evaluate("1 banane", false).unwrap_err(),
+        EvalError::UnknownUnit
+    );
+    assert_eq!(
+        evaluate("1 m en banane", false).unwrap_err(),
+        EvalError::UnknownTargetUnit
+    );
     assert_eq!(
         evaluate("9 mol.L-1 en mL", false).unwrap_err(),
         EvalError::IncompatibleTargetUnit
@@ -138,10 +159,23 @@ fn rejects_malformed_or_unsafe_expressions() {
         ("2 m^", EvalError::InvalidExponent),
         ("2 m^1.5", EvalError::InvalidUnit),
         ("2 @ m", EvalError::UnknownCharacter),
+        ("1e309 m", EvalError::InvalidNumber),
+        ("1e308 km", EvalError::NonFiniteResult),
+        ("1e308^2", EvalError::NonFiniteResult),
+        ("1 m -> /s", EvalError::UnknownTargetUnit),
+        ("1 m -> m//s", EvalError::UnknownTargetUnit),
     ];
     for (input, expected) in cases {
         assert_eq!(evaluate(input, false).unwrap_err(), expected, "{input}");
     }
+}
+
+#[test]
+fn unary_minus_has_lower_precedence_than_power() {
+    let output = evaluate("-2^2", false).unwrap();
+    assert_eq!(output.si_value, "-4");
+    let grouped = evaluate("(-2)^2", false).unwrap();
+    assert_eq!(grouped.si_value, "4");
 }
 
 #[test]
@@ -153,7 +187,12 @@ fn suggestions_keep_the_original_and_common_units() {
         .map(|item| item.unit_label.as_str())
         .collect();
     assert_eq!(input_units, ["m", "km"]);
-    assert!(output.suggestions.iter().any(|item| item.unit_label == "cm"));
+    assert!(
+        output
+            .suggestions
+            .iter()
+            .any(|item| item.unit_label == "cm")
+    );
     assert_eq!(output.dimension_name, "Longueur");
     assert_eq!(output.si_unit, "m");
     assert_eq!(output.si_value, "8048");
@@ -162,6 +201,12 @@ fn suggestions_keep_the_original_and_common_units() {
 #[test]
 fn english_labels_and_errors_remain_available() {
     assert_eq!(evaluate("1 m", true).unwrap().dimension_name, "Length");
-    assert_eq!(EvalError::UnknownTargetUnit.message(true), "Unknown target unit");
-    assert_eq!(EvalError::IncompatibleTargetUnit.message(false), "Unite cible incompatible");
+    assert_eq!(
+        EvalError::UnknownTargetUnit.message(true),
+        "Unknown target unit"
+    );
+    assert_eq!(
+        EvalError::IncompatibleTargetUnit.message(false),
+        "Unite cible incompatible"
+    );
 }

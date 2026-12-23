@@ -53,14 +53,27 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
         }
         if b.is_ascii_digit() || b == b'.' {
             if prev_is_val {
+                if matches!(
+                    out.last(),
+                    Some(Token::Int(_) | Token::Rat(_, _) | Token::Float(_))
+                ) {
+                    return Err(MathErr::Syntax);
+                }
                 out.push(Token::Star);
             }
             let start = i;
             let mut has_dot = false;
             let mut has_exp = false;
+            let mut digits = 0usize;
+            let mut exponent_digits = 0usize;
             while i < bytes.len() {
                 let c = bytes[i];
                 if c.is_ascii_digit() {
+                    if has_exp {
+                        exponent_digits += 1;
+                    } else {
+                        digits += 1;
+                    }
                     i += 1;
                 } else if c == b'.' && !has_dot && !has_exp {
                     has_dot = true;
@@ -80,6 +93,9 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
                 } else {
                     break;
                 }
+            }
+            if digits == 0 || (has_exp && exponent_digits == 0) {
+                return Err(MathErr::Syntax);
             }
             let s = &src[start..i];
             if !has_dot && !has_exp {
@@ -103,7 +119,13 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
                         s[dot + 1..].parse().map_err(|_| MathErr::Syntax)?
                     };
                     let den = 10i64.pow(frac_len);
-                    out.push(Token::Rat(ip * den + fp, den));
+                    if let Some(numerator) =
+                        ip.checked_mul(den).and_then(|value| value.checked_add(fp))
+                    {
+                        out.push(Token::Rat(numerator, den));
+                    } else {
+                        out.push(Token::Float(parse_f64(s)?));
+                    }
                 } else {
                     out.push(Token::Float(parse_f64(s)?));
                 }
@@ -220,7 +242,14 @@ fn tokenize(src: &str) -> Result<Vec<Token<'_>>, MathErr> {
 fn parse_f64(s: &str) -> Result<f64, MathErr> {
     let mut parts = s.split(|c| c == 'E' || c == 'e');
     let mant = parts.next().ok_or(MathErr::Syntax)?;
-    let exp: i32 = parts.next().map(|e| e.parse().unwrap_or(0)).unwrap_or(0);
+    let exp: i32 = parts
+        .next()
+        .map(|value| value.parse().map_err(|_| MathErr::Syntax))
+        .transpose()?
+        .unwrap_or(0);
+    if parts.next().is_some() {
+        return Err(MathErr::Syntax);
+    }
     let mut m_parts = mant.split('.');
     let int_s = m_parts.next().unwrap_or("0");
     let frac_s = m_parts.next().unwrap_or("");

@@ -82,9 +82,14 @@ fn scan_number(expression: &str, position: &mut usize) -> Result<f64, EvalError>
             return Err(EvalError::InvalidNumber);
         }
     }
-    expression[start..*position]
+    let value = expression[start..*position]
         .parse()
-        .map_err(|_| EvalError::InvalidNumber)
+        .map_err(|_| EvalError::InvalidNumber)?;
+    if f64::is_finite(value) {
+        Ok(value)
+    } else {
+        Err(EvalError::InvalidNumber)
+    }
 }
 
 fn scan_unit(expression: &str, position: &mut usize) -> String {

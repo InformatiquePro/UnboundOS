@@ -17,6 +17,7 @@ pub enum EvalError {
     MissingTargetUnit,
     IncompatibleTargetUnit,
     InvalidExponent,
+    NonFiniteResult,
 }
 
 impl EvalError {
@@ -43,6 +44,7 @@ impl EvalError {
             Self::MissingTargetUnit => "Unite cible manquante",
             Self::IncompatibleTargetUnit => "Unite cible incompatible",
             Self::InvalidExponent => "Exposant invalide",
+            Self::NonFiniteResult => "Resultat hors limites",
         }
     }
 
@@ -65,6 +67,7 @@ impl EvalError {
             Self::MissingTargetUnit => "Missing target unit",
             Self::IncompatibleTargetUnit => "Incompatible target unit",
             Self::InvalidExponent => "Invalid exponent",
+            Self::NonFiniteResult => "Result is out of range",
         }
     }
 }

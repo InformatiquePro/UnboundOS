@@ -4,7 +4,7 @@
 
 use crate::abi::{EvalSettings, MathErr, Scalar};
 use crate::arena::Arena;
-use crate::{parser, simplify, vm};
+use crate::{linalg, parser, simplify, solvers, stats_prob, vm};
 
 fn evaluate(source: &str) -> Result<Scalar, MathErr> {
     evaluate_with_state(
@@ -187,4 +187,201 @@ fn exhaustively_checks_rational_arithmetic_against_an_independent_oracle() {
     }
 
     assert_eq!(checked, 200_475);
+}
+
+fn assert_invalid_numeric(source: &str) {
+    assert!(
+        matches!(evaluate(source), Err(MathErr::DomainError))
+            || matches!(evaluate(source), Ok(Scalar::Real(value)) if value.is_nan()),
+        "{source}: {:?}",
+        evaluate(source)
+    );
+}
+
+#[test]
+fn rejects_incomplete_or_overflowing_numeric_literals() {
+    for source in [".", "1e+", "1e-", "1..2"] {
+        assert_eq!(evaluate(source), Err(MathErr::Syntax), "{source}");
+    }
+
+    assert_eq!(
+        evaluate("9223372036.854775808"),
+        Ok(Scalar::Real(9_223_372_036.854_776))
+    );
+}
+
+#[test]
+fn rejects_invalid_discrete_function_arguments() {
+    for source in [
+        "0.5!",
+        "gcd(4.5,3)",
+        "lcm(4,2.5)",
+        "comb(-1,0)",
+        "comb(5,1.5)",
+        "perm(-1,0)",
+        "perm(5,1.5)",
+    ] {
+        assert_invalid_numeric(source);
+    }
+}
+
+#[test]
+fn reports_integer_overflow_instead_of_returning_wrapped_results() {
+    for source in [
+        "lcm(9223372036854775807,9223372036854775806)",
+        "comb(68,34)",
+        "perm(21,21)",
+    ] {
+        assert_invalid_numeric(source);
+    }
+}
+
+#[test]
+fn elementary_functions_keep_their_mathematical_domains() {
+    assert_eq!(evaluate("frac(-1.25)"), Ok(Scalar::Real(-0.25)));
+    assert_eq!(evaluate("root(3,-8)"), Ok(Scalar::Real(-2.0)));
+    for source in ["root(0,8)", "logb(1,10)", "logb(-2,8)", "logb(2,-8)"] {
+        assert_invalid_numeric(source);
+    }
+}
+
+#[test]
+fn polynomial_solver_is_scale_invariant_and_numerically_stable() {
+    let mut roots = [Scalar::Undefined; 3];
+    assert_eq!(solvers::solve_polynomial(&[1e-20, -1e-20], &mut roots), 1);
+    assert!((roots[0].as_f64() - 1.0).abs() < 1e-12);
+
+    assert_eq!(solvers::solve_polynomial(&[1.0, 1e16, 1.0], &mut roots), 2);
+    let product = roots[0].as_f64() * roots[1].as_f64();
+    assert!((product - 1.0).abs() < 1e-12, "{roots:?}");
+
+    assert_eq!(solvers::solve_polynomial(&[f64::NAN, 1.0], &mut roots), 0);
+    assert_eq!(
+        solvers::solve_polynomial(&[1.0, f64::INFINITY, 1.0], &mut roots),
+        0
+    );
+}
+
+#[test]
+fn linear_solver_handles_scaled_systems_and_rejects_non_finite_data() {
+    let mut solution = [0.0; 8];
+    let matrix = [1e-20, 0.0, 2e-20, 0.0, 1e-20, 3e-20];
+    assert_eq!(
+        solvers::solve_linear_system(2, 3, &matrix, &mut solution),
+        Ok(2)
+    );
+    assert!((solution[0] - 2.0).abs() < 1e-12);
+    assert!((solution[1] - 3.0).abs() < 1e-12);
+
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            solvers::solve_linear_system(1, 2, &[1.0, bad], &mut solution),
+            Err(MathErr::DomainError)
+        );
+    }
+}
+
+#[test]
+fn matrix_operations_validate_all_dimensions_and_scales() {
+    let mut output = [0.0; 64];
+    assert_eq!(
+        linalg::mat_mul((1, 0), &[], (0, 1), &[], &mut output),
+        Err(MathErr::DimensionMismatch)
+    );
+    assert_eq!(
+        linalg::mat_mul((1, 9), &[0.0; 9], (9, 1), &[0.0; 9], &mut output),
+        Err(MathErr::DimensionMismatch)
+    );
+
+    let tiny = [1e-20, 0.0, 0.0, 2e-20];
+    let determinant = linalg::mat_det(2, &tiny).unwrap();
+    assert!((determinant - 2e-40).abs() < 1e-52);
+    linalg::mat_inv(2, &tiny, &mut output).unwrap();
+    assert!((output[0] - 1e20).abs() / 1e20 < 1e-12);
+    assert!((output[3] - 5e19).abs() / 5e19 < 1e-12);
+    linalg::mat_rref(2, 2, &tiny, &mut output).unwrap();
+    assert_eq!(&output[..4], &[1.0, 0.0, 0.0, 1.0]);
+
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert_eq!(linalg::mat_det(1, &[bad]), Err(MathErr::DomainError));
+        assert_eq!(
+            linalg::mat_inv(1, &[bad], &mut output),
+            Err(MathErr::DomainError)
+        );
+        assert_eq!(
+            linalg::mat_rref(1, 1, &[bad], &mut output),
+            Err(MathErr::DomainError)
+        );
+    }
+}
+
+#[test]
+fn statistics_are_stable_and_ignore_invalid_observations() {
+    let stats = stats_prob::compute_stats_1d(&[1e12, 1e12 + 1.0, 1e12 + 2.0], &[]);
+    assert!((stats.mean - (1e12 + 1.0)).abs() < 1e-9);
+    assert!((stats.std_dev - (2.0f64 / 3.0).sqrt()).abs() < 1e-12);
+
+    let filtered = stats_prob::compute_stats_1d(
+        &[1.0, f64::NAN, 3.0, 4.0],
+        &[2.0, 1.0, f64::NAN, f64::INFINITY],
+    );
+    assert_eq!(filtered.count, 2.0);
+    assert_eq!(filtered.mean, 1.0);
+    assert_eq!(filtered.min, 1.0);
+    assert_eq!(filtered.max, 1.0);
+}
+
+#[test]
+fn regressions_are_stable_and_reject_non_finite_samples() {
+    let result = stats_prob::compute_regression(
+        &[1e12, 1e12 + 1.0, 1e12 + 2.0],
+        &[1.0, 3.0, 5.0],
+        crate::abi::RegKind::Linear,
+    )
+    .unwrap();
+    assert!((result.coeffs[0] - 2.0).abs() < 1e-12);
+    assert!((result.r2 - 1.0).abs() < 1e-12);
+
+    assert!(matches!(
+        stats_prob::compute_regression(&[1.0, f64::NAN], &[1.0, 2.0], crate::abi::RegKind::Linear,),
+        Err(MathErr::DomainError)
+    ));
+}
+
+#[test]
+fn probability_functions_reject_invalid_parameters_and_bound_large_cdfs() {
+    assert!(stats_prob::normal_pdf(0.0, 0.0, f64::INFINITY).is_nan());
+    assert!(stats_prob::normal_cdf(0.0, 0.0, f64::NAN).is_nan());
+    assert_eq!(stats_prob::normal_pdf(f64::INFINITY, 0.0, 1.0), 0.0);
+    assert_eq!(stats_prob::normal_cdf(f64::NEG_INFINITY, 0.0, 1.0), 0.0);
+    assert_eq!(stats_prob::normal_cdf(f64::INFINITY, 0.0, 1.0), 1.0);
+    assert!(stats_prob::normal_inv(0.5, 0.0, f64::INFINITY).is_nan());
+    assert!(stats_prob::binomial_pmf(0, 1, f64::NAN).is_nan());
+    assert!(stats_prob::binomial_cdf(0, 1, f64::NAN).is_nan());
+    assert!(stats_prob::poisson_pmf(0, -1.0).is_nan());
+    assert!(stats_prob::poisson_cdf(3, -1.0).is_nan());
+    assert_eq!(stats_prob::binomial_cdf(u32::MAX, u32::MAX, 0.5), 1.0);
+    assert_eq!(stats_prob::poisson_cdf(u32::MAX, 1.0), 1.0);
+}
+
+#[test]
+fn exact_arithmetic_handles_the_minimum_integer_without_panicking() {
+    let mut vars = [Scalar::Rational(0, 1); 26];
+    vars[0] = Scalar::Rational(i64::MIN, 1);
+    let negated = evaluate_with_state("0-A", &vars, Scalar::Rational(0, 1), true).unwrap();
+    assert_eq!(negated, Scalar::Real(9_223_372_036_854_776_000.0));
+
+    let reciprocal = evaluate_with_state("1/A", &vars, Scalar::Rational(0, 1), true).unwrap();
+    assert!((reciprocal.as_f64() + 1.0 / 9_223_372_036_854_776_000.0).abs() < 1e-30);
+}
+
+#[test]
+fn sums_and_products_reject_non_finite_or_unbounded_ranges() {
+    for source in [
+        "sum(n,n,0,1e309)",
+        "prod(n,n,-1e309,0)",
+        "sum(n,n,-1e308,1e308)",
+    ] {
+        assert_eq!(evaluate(source), Err(MathErr::DomainError), "{source}");
+    }
 }

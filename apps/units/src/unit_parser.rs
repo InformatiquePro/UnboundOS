@@ -33,6 +33,7 @@ pub fn parse_unit_expression(raw: &str) -> Result<ParsedUnit, EvalError> {
     let mut factor = 1.0;
     let mut dimension = Dim::NONE;
     let mut found_unit = false;
+    let mut last_was_slash = false;
 
     while position < bytes.len() {
         skip_product_separators(bytes, &mut position);
@@ -40,7 +41,11 @@ pub fn parse_unit_expression(raw: &str) -> Result<ParsedUnit, EvalError> {
             break;
         }
         if bytes[position] == b'/' {
+            if !found_unit || last_was_slash {
+                return Err(EvalError::InvalidUnit);
+            }
             denominator = true;
+            last_was_slash = true;
             position += 1;
             continue;
         }
@@ -65,6 +70,7 @@ pub fn parse_unit_expression(raw: &str) -> Result<ParsedUnit, EvalError> {
         factor *= integer_power(unit.factor, exponent);
         dimension = dimension.multiply(unit.dimension.power(exponent));
         found_unit = true;
+        last_was_slash = false;
 
         if position < bytes.len() && !is_separator(bytes[position]) {
             return Err(EvalError::InvalidUnit);

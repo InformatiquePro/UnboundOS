@@ -5,8 +5,10 @@ use crate::bytecode::{decode_op, OpCode};
 use crate::simplify::gcd_u64;
 use libm::{
     acos, asin, atan, ceil, cos, cosh, exp, fabs, floor, log, log10, pow, round, sin, sinh, sqrt,
-    tan, tanh, tgamma,
+    tan, tanh, tgamma, trunc,
 };
+
+const MAX_EXACT_F64_INTEGER: f64 = 9_007_199_254_740_992.0;
 
 #[inline]
 fn to_rad(x: f64, angle: AngleMode) -> f64 {
@@ -82,7 +84,7 @@ pub fn exec_vm(
                     return f64::NAN;
                 }
                 let v = stack[sp - 1];
-                if v < 0.0 {
+                if !v.is_finite() || v < 0.0 || v != trunc(v) {
                     return f64::NAN;
                 }
                 stack[sp - 1] = tgamma(v + 1.0);
@@ -164,7 +166,9 @@ fn eval_func1_f64(fid: u8, a: f64, angle: AngleMode) -> f64 {
         x if x == FuncId::Sqrt as u8 => sqrt(a),
         x if x == FuncId::Abs as u8 => fabs(a),
         x if x == FuncId::Sign as u8 => {
-            if a > 0.0 {
+            if a.is_nan() {
+                f64::NAN
+            } else if a > 0.0 {
                 1.0
             } else if a < 0.0 {
                 -1.0
@@ -175,51 +179,94 @@ fn eval_func1_f64(fid: u8, a: f64, angle: AngleMode) -> f64 {
         x if x == FuncId::Floor as u8 => floor(a),
         x if x == FuncId::Ceil as u8 => ceil(a),
         x if x == FuncId::Round as u8 => round(a),
-        x if x == FuncId::Frac as u8 => a - floor(a),
+        x if x == FuncId::Frac as u8 => a - trunc(a),
         _ => f64::NAN,
     }
 }
 
 fn eval_func2_f64(fid: u8, a: f64, b: f64) -> f64 {
     match fid {
-        x if x == FuncId::LogBase as u8 => log(b) / log(a),
-        x if x == FuncId::RootN as u8 => pow(b, 1.0 / a),
-        x if x == FuncId::Gcd as u8 => gcd_u64(fabs(round(a)) as u64, fabs(round(b)) as u64) as f64,
-        x if x == FuncId::Lcm as u8 => {
-            let (ua, ub) = (fabs(round(a)) as u64, fabs(round(b)) as u64);
-            if ua == 0 || ub == 0 {
-                0.0
+        x if x == FuncId::LogBase as u8 => {
+            if a > 0.0 && a != 1.0 && b > 0.0 {
+                log(b) / log(a)
             } else {
-                ((ua / gcd_u64(ua, ub)) * ub) as f64
+                f64::NAN
             }
         }
-        x if x == FuncId::Comb as u8 => {
-            let (n, k) = (round(a) as u64, round(b) as u64);
-            if k > n {
-                0.0
+        x if x == FuncId::RootN as u8 => {
+            if !a.is_finite() || a == 0.0 || !b.is_finite() {
+                f64::NAN
+            } else if b < 0.0 && a == trunc(a) && fabs(a) <= MAX_EXACT_F64_INTEGER {
+                let degree = fabs(a) as u64;
+                if degree % 2 == 1 {
+                    -pow(-b, 1.0 / a)
+                } else {
+                    f64::NAN
+                }
             } else {
+                pow(b, 1.0 / a)
+            }
+        }
+        x if x == FuncId::Gcd as u8 => match (unsigned_integer(a), unsigned_integer(b)) {
+            (Some(a), Some(b)) => gcd_u64(a, b) as f64,
+            _ => f64::NAN,
+        },
+        x if x == FuncId::Lcm as u8 => match (unsigned_integer(a), unsigned_integer(b)) {
+            (Some(0), Some(_)) | (Some(_), Some(0)) => 0.0,
+            (Some(a), Some(b)) => (a / gcd_u64(a, b))
+                .checked_mul(b)
+                .map_or(f64::NAN, |value| value as f64),
+            _ => f64::NAN,
+        },
+        x if x == FuncId::Comb as u8 => {
+            if let (Some(n), Some(k)) = (nonnegative_integer(a), nonnegative_integer(b)) {
+                if k > n {
+                    return 0.0;
+                }
                 let k = k.min(n - k);
-                let mut r = 1u64;
+                let mut r = 1u128;
                 for i in 0..k {
-                    r = r.saturating_mul(n - i) / (i + 1);
+                    let Some(product) = r.checked_mul(u128::from(n - i)) else {
+                        return f64::NAN;
+                    };
+                    r = product / u128::from(i + 1);
+                    if r > u128::from(u64::MAX) {
+                        return f64::NAN;
+                    }
                 }
                 r as f64
+            } else {
+                f64::NAN
             }
         }
         x if x == FuncId::Perm as u8 => {
-            let (n, k) = (round(a) as u64, round(b) as u64);
-            if k > n {
-                0.0
-            } else {
+            if let (Some(n), Some(k)) = (nonnegative_integer(a), nonnegative_integer(b)) {
+                if k > n {
+                    return 0.0;
+                }
                 let mut r = 1u64;
                 for i in 0..k {
-                    r = r.saturating_mul(n - i);
+                    let Some(product) = r.checked_mul(n - i) else {
+                        return f64::NAN;
+                    };
+                    r = product;
                 }
                 r as f64
+            } else {
+                f64::NAN
             }
         }
         _ => f64::NAN,
     }
+}
+
+fn nonnegative_integer(value: f64) -> Option<u64> {
+    (value.is_finite() && value >= 0.0 && value <= MAX_EXACT_F64_INTEGER && value == trunc(value))
+        .then_some(value as u64)
+}
+
+fn unsigned_integer(value: f64) -> Option<u64> {
+    nonnegative_integer(fabs(value))
 }
 
 /// Évaluation exacte (Rationnels + Complexes) sur l'AST
@@ -288,7 +335,11 @@ pub fn eval_ast(
             let va = eval_ast(arena, *a, vars, ans, local, settings, exact)?;
             let vb = eval_ast(arena, *b, vars, ans, local, settings, exact)?;
             let neg_vb = match vb {
-                Scalar::Rational(n, d) => Scalar::Rational(-n, d),
+                Scalar::Rational(n, d) => n
+                    .checked_neg()
+                    .map_or(Scalar::Real(-(n as f64) / (d as f64)), |value| {
+                        Scalar::Rational(value, d)
+                    }),
                 Scalar::Real(x) => Scalar::Real(-x),
                 Scalar::Complex(r, i) => Scalar::Complex(-r, -i),
                 Scalar::Undefined => Scalar::Undefined,
@@ -312,7 +363,7 @@ pub fn eval_ast(
         }
         Node::Fact(a) => {
             let va = eval_ast(arena, *a, vars, ans, local, settings, exact)?.as_f64();
-            if va < 0.0 {
+            if !va.is_finite() || va < 0.0 || va != trunc(va) {
                 return Err(MathErr::DomainError);
             }
             if exact && fabs(va - round(va)) < 1e-9 && va <= 20.0 {
@@ -419,11 +470,14 @@ pub fn eval_ast(
                 }
                 _ => return Err(MathErr::Syntax),
             };
-            let a =
-                round(eval_ast(arena, args[2], vars, ans, local, settings, false)?.as_f64()) as i64;
-            let b =
-                round(eval_ast(arena, args[3], vars, ans, local, settings, false)?.as_f64()) as i64;
-            if (b - a).abs() > 10_000 {
+            let raw_a = eval_ast(arena, args[2], vars, ans, local, settings, false)?.as_f64();
+            let raw_b = eval_ast(arena, args[3], vars, ans, local, settings, false)?.as_f64();
+            if !raw_a.is_finite() || !raw_b.is_finite() {
+                return Err(MathErr::DomainError);
+            }
+            let a = round(raw_a) as i64;
+            let b = round(raw_b) as i64;
+            if (i128::from(b) - i128::from(a)).abs() > 10_000 {
                 return Err(MathErr::DomainError);
             }
             let mut acc = if is_sum {
@@ -472,8 +526,11 @@ fn norm_rat(mut n: i64, mut d: i64) -> Scalar {
         return Scalar::Rational(0, 1);
     }
     if d < 0 {
-        n = -n;
-        d = -d;
+        let (Some(normalized_n), Some(normalized_d)) = (n.checked_neg(), d.checked_neg()) else {
+            return Scalar::Real((n as f64) / (d as f64));
+        };
+        n = normalized_n;
+        d = normalized_d;
     }
     let g = gcd_u64(n.unsigned_abs(), d.unsigned_abs()) as i64;
     Scalar::Rational(n / g, d / g)
@@ -537,8 +594,9 @@ fn scalar_div(a: Scalar, b: Scalar) -> Scalar {
 
 fn scalar_pow(a: Scalar, b: Scalar) -> Scalar {
     if let (Scalar::Rational(n, d), Scalar::Rational(e, 1)) = (a, b) {
-        if e.abs() <= 20 {
-            let ue = e.unsigned_abs() as u32;
+        let magnitude = e.unsigned_abs();
+        if magnitude <= 20 {
+            let ue = magnitude as u32;
             let (bn, bd) = if e >= 0 { (n, d) } else { (d, n) };
             if let (Some(rn), Some(rd)) = (bn.checked_pow(ue), bd.checked_pow(ue)) {
                 return norm_rat(rn, rd);

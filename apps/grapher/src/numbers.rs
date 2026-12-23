@@ -97,7 +97,17 @@ pub(crate) fn normalize_values(values: &mut [f64; 3]) {
         values.swap(0, 1);
     }
     if values[1] <= values[0] {
-        values[1] = values[0] + 1.0;
+        let candidate = values[0] + 1.0;
+        if candidate.is_finite() && candidate > values[0] {
+            values[1] = candidate;
+        } else {
+            let next = next_up(values[0]);
+            if next.is_finite() {
+                values[1] = next;
+            } else {
+                values[0] = next_down(values[1]);
+            }
+        }
     }
 }
 
@@ -113,9 +123,35 @@ pub(crate) fn normalize_domain(domain: &mut Option<(f64, f64)>) {
         core::mem::swap(&mut min, &mut max);
     }
     if min == max {
-        max = min + 1.0;
+        let candidate = min + 1.0;
+        if candidate.is_finite() && candidate > min {
+            max = candidate;
+        } else {
+            let next = next_up(min);
+            if next.is_finite() {
+                max = next;
+            } else {
+                min = next_down(max);
+            }
+        }
     }
     *domain = Some((min, max));
+}
+
+fn next_up(value: f64) -> f64 {
+    if value == 0.0 {
+        return f64::from_bits(1);
+    }
+    let bits = value.to_bits();
+    f64::from_bits(if value > 0.0 { bits + 1 } else { bits - 1 })
+}
+
+fn next_down(value: f64) -> f64 {
+    if value == 0.0 {
+        return -f64::from_bits(1);
+    }
+    let bits = value.to_bits();
+    f64::from_bits(if value > 0.0 { bits - 1 } else { bits + 1 })
 }
 
 /// Counts inclusive table rows without truncation errors or integer overflow.

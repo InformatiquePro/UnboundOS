@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
-use libm::fabs;
 use crate::abi::MathErr;
+use libm::fabs;
 
 pub fn mat_mul(
     (r1, c1): (u8, u8),
-               a: &[f64],
-               (r2, c2): (u8, u8),
-               b: &[f64],
-               out: &mut [f64; 64],
+    a: &[f64],
+    (r2, c2): (u8, u8),
+    b: &[f64],
+    out: &mut [f64; 64],
 ) -> Result<(u8, u8), MathErr> {
-    if c1 != r2 || r1 == 0 || c2 == 0 || r1 > 8 || c2 > 8 {
+    if c1 != r2 || r1 == 0 || c1 == 0 || r2 == 0 || c2 == 0 || r1 > 8 || c1 > 8 || r2 > 8 || c2 > 8
+    {
         return Err(MathErr::DimensionMismatch);
     }
     let (r1u, c1u, c2u) = (r1 as usize, c1 as usize, c2 as usize);
     // Ne pas lire au-dela des tranches fournies par l'appelant.
     if a.len() < r1u * c1u || b.len() < c1u * c2u {
         return Err(MathErr::DimensionMismatch);
+    }
+    if a[..r1u * c1u].iter().any(|value| !value.is_finite())
+        || b[..c1u * c2u].iter().any(|value| !value.is_finite())
+    {
+        return Err(MathErr::DomainError);
     }
     for i in 0..r1u {
         for j in 0..c2u {
@@ -34,6 +40,9 @@ pub fn mat_det(n: u8, a: &[f64]) -> Result<f64, MathErr> {
     if nu == 0 || nu > 8 || a.len() < nu * nu {
         return Err(MathErr::DimensionMismatch);
     }
+    if a[..nu * nu].iter().any(|value| !value.is_finite()) {
+        return Err(MathErr::DomainError);
+    }
     let mut m = [0.0f64; 64];
     m[..nu * nu].copy_from_slice(&a[..nu * nu]);
     let mut det = 1.0;
@@ -45,7 +54,7 @@ pub fn mat_det(n: u8, a: &[f64]) -> Result<f64, MathErr> {
                 pivot_row = i;
             }
         }
-        if fabs(m[pivot_row * nu + k]) < 1e-13 {
+        if m[pivot_row * nu + k] == 0.0 {
             return Ok(0.0);
         }
         if pivot_row != k {
@@ -71,6 +80,9 @@ pub fn mat_inv(n: u8, a: &[f64], out: &mut [f64; 64]) -> Result<(), MathErr> {
     if nu == 0 || nu > 8 || a.len() < nu * nu {
         return Err(MathErr::DimensionMismatch);
     }
+    if a[..nu * nu].iter().any(|value| !value.is_finite()) {
+        return Err(MathErr::DomainError);
+    }
     let mut aug = [0.0f64; 8 * 16];
     let w = 2 * nu;
     for i in 0..nu {
@@ -88,7 +100,7 @@ pub fn mat_inv(n: u8, a: &[f64], out: &mut [f64; 64]) -> Result<(), MathErr> {
             }
         }
         let piv = aug[piv_r * w + k];
-        if fabs(piv) < 1e-13 {
+        if piv == 0.0 {
             return Err(MathErr::SingularMatrix);
         }
         if piv_r != k {
@@ -122,6 +134,9 @@ pub fn mat_rref(rows: u8, cols: u8, a: &[f64], out: &mut [f64; 64]) -> Result<()
     if r == 0 || c == 0 || r > 8 || c > 8 || a.len() < r * c {
         return Err(MathErr::DimensionMismatch);
     }
+    if a[..r * c].iter().any(|value| !value.is_finite()) {
+        return Err(MathErr::DomainError);
+    }
     out[..r * c].copy_from_slice(&a[..r * c]);
     let mut lead = 0usize;
 
@@ -130,7 +145,7 @@ pub fn mat_rref(rows: u8, cols: u8, a: &[f64], out: &mut [f64; 64]) -> Result<()
             break;
         }
         let mut i = row;
-        while fabs(out[i * c + lead]) < 1e-12 {
+        while out[i * c + lead] == 0.0 {
             i += 1;
             if i == r {
                 i = row;
