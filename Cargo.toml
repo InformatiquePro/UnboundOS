@@ -57,6 +57,12 @@ lto = true
 opt-level = "s"
 panic = "abort"
 
+# The bootloader deliberately keeps the release profile above.  Code executed from external
+# flash is built separately for minimum size; this is Rust's equivalent of LLVM -Oz.
+[profile.firmware]
+inherits = "release"
+opt-level = "z"
+
 [patch.crates-io]
 usb-device = { path = "vendor/usb-device" }
 synopsys-usb-otg = { path = "vendor/synopsys-usb-otg" }

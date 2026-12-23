@@ -7,15 +7,19 @@ use std::{fmt::Write, fs};
 
 include!("../tools/i18n.rs");
 
-/// (name, weight, size in px). This order is `Font`'s.
-const FONTS: [(&str, &str, f32); 7] = [
-    ("Small", "Medium", 11.0),
-    ("SmallStrong", "SemiBold", 11.0),
-    ("Body", "Medium", 13.0),
-    ("BodyStrong", "SemiBold", 13.0),
-    ("Title", "Medium", 15.0),
-    ("TitleStrong", "SemiBold", 15.0),
-    ("DisplayStrong", "SemiBold", 48.0),
+/// The clock is the only user of the 48 px font. Keeping every Latin-1 glyph at that size used
+/// more than 100 KiB of flash for characters that can never be displayed there.
+const DISPLAY_CHARACTERS: &str = "0123456789:.?";
+
+/// (name, weight, size in px, optional sparse character map). This order is `Font`'s.
+const FONTS: [(&str, &str, f32, Option<&str>); 7] = [
+    ("Small", "Medium", 11.0, None),
+    ("SmallStrong", "SemiBold", 11.0, None),
+    ("Body", "Medium", 13.0, None),
+    ("BodyStrong", "SemiBold", 13.0, None),
+    ("Title", "Medium", 15.0, None),
+    ("TitleStrong", "SemiBold", 15.0, None),
+    ("DisplayStrong", "SemiBold", 48.0, Some(DISPLAY_CHARACTERS)),
 ];
 /// The math characters the font has beyond Latin-1. It has no θ, Σ or Π: use ∑ and ∏.
 const EXTRA: &str = "ΔΩπ∂∅∏∑−√∞∫≈≠≤≥₀₁₂";
@@ -49,7 +53,13 @@ const ICONS: [(&str, char); 21] = [
 
 /// A `FontData` literal: `characters` at `size`, 4-bit coverage packed two pixels per byte, low
 /// nibble first.
-fn rasterize(path: &str, size: f32, characters: impl Iterator<Item = char>) -> String {
+fn rasterize(
+    path: &str,
+    size: f32,
+    characters: impl Iterator<Item = char>,
+    character_map: &str,
+) -> String {
+    assert!(character_map.is_empty() || character_map.contains('?'));
     println!("cargo:rerun-if-changed={path}");
     let font = fontdue::Font::from_bytes(fs::read(path).unwrap(), Default::default()).unwrap();
     let line = font.horizontal_line_metrics(size).unwrap();
@@ -78,7 +88,7 @@ fn rasterize(path: &str, size: f32, characters: impl Iterator<Item = char>) -> S
         );
     }
     format!(
-        "    FontData {{ line_height: {}, glyphs: &[{glyphs}], bits: &{bits:?} }},\n",
+        "    FontData {{ line_height: {}, characters: {character_map:?}, glyphs: &[{glyphs}], bits: &{bits:?} }},\n",
         line.new_line_size.round()
     )
 }
@@ -96,15 +106,21 @@ fn main() {
     // Printable ASCII and Latin-1 (the control codes in between come out empty), then EXTRA.
     writeln!(out, "const EXTRA: &str = {EXTRA:?};").unwrap();
     out += "static FONTS: [FontData; 7] = [\n";
-    for (_, weight, size) in FONTS {
+    for (_, weight, size, character_map) in FONTS {
         let path = format!("assets/PlusJakartaSans-{weight}.ttf");
-        out += &rasterize(
-            &path,
-            size,
-            (0x20..=0xFF)
-                .map(|code| char::from_u32(code).unwrap())
-                .chain(EXTRA.chars()),
-        );
+        let rendered = if let Some(character_map) = character_map {
+            rasterize(&path, size, character_map.chars(), character_map)
+        } else {
+            rasterize(
+                &path,
+                size,
+                (0x20..=0xFF)
+                    .map(|code| char::from_u32(code).unwrap())
+                    .chain(EXTRA.chars()),
+                "",
+            )
+        };
+        out += &rendered;
     }
     out += "];\n";
 
@@ -128,7 +144,12 @@ fn main() {
     .unwrap();
     out += "static ICONS: [FontData; 3] = [\n";
     for size in ICON_SIZES {
-        out += &rasterize("assets/lucide.ttf", size, ICONS.iter().map(|icon| icon.1));
+        out += &rasterize(
+            "assets/lucide.ttf",
+            size,
+            ICONS.iter().map(|icon| icon.1),
+            "",
+        );
     }
     out += "];\n";
 

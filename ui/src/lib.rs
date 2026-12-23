@@ -131,11 +131,22 @@ struct Glyph {
 
 struct FontData {
     line_height: u8,
+    /// Empty for the dense Latin-1 table, otherwise the character at each glyph index.
+    characters: &'static str,
     glyphs: &'static [Glyph],
     bits: &'static [u8],
 }
 
 fn glyph(font: &FontData, character: char) -> &Glyph {
+    if !font.characters.is_empty() {
+        let index = font
+            .characters
+            .chars()
+            .position(|candidate| candidate == character)
+            .or_else(|| font.characters.chars().position(|candidate| candidate == '?'))
+            .unwrap_or(0);
+        return &font.glyphs[index];
+    }
     let index = EXTRA
         .chars()
         .position(|extra| extra == character)

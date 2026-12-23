@@ -2,10 +2,18 @@
 
 BUILD ?= build
 RENODE ?= renode
+.DEFAULT_GOAL := all
 SYSROOT := $(shell rustc --print sysroot)
 OBJCOPY := LD_LIBRARY_PATH=$(SYSROOT)/lib $(SYSROOT)/lib/rustlib/$(shell rustc --print host-tuple)/bin/rust-objcopy
 LLD := LD_LIBRARY_PATH=$(SYSROOT)/lib $(SYSROOT)/lib/rustlib/$(shell rustc --print host-tuple)/bin/rust-lld -flavor gnu
 CXX ?= c++
+FIRMWARE_PROFILE ?= firmware
+FIRMWARE_TARGET := target/thumbv7em-none-eabihf/$(FIRMWARE_PROFILE)
+CARGO_FIRMWARE := cargo build --profile $(FIRMWARE_PROFILE)
+# Keep the kernel's flash/USB finalization paths on the proven -Os profile.  With -Oz,
+# their RAM-resident code grows and real-device transfers can stall before the final ACK.
+KERNEL_TARGET := target/thumbv7em-none-eabihf/release
+CARGO_KERNEL := cargo build --release
 
 BOOTLOADER_BIN := $(BUILD)/librecalc-bootloader.bin
 KERNEL_BIN := $(BUILD)/librecalc-kernel.bin
@@ -20,17 +28,19 @@ BOOT ?= home
 DEV_FLAG := $(if $(filter dev,$(MAKECMDGOALS)),--features dev,)
 
 .PHONY: all dev help clean bootloader kernel example-hello flash-virtual panel run-panel emulator run visual-test visual-update
-
-dev:
-	@:
 EMULATOR_DIR ?= ../N0120-Emulator
 EMULATOR ?= $(EMULATOR_DIR)/target/dist/numworks-linux-$(shell uname -m)
 
 all: bootloader kernel
 	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(KERNEL_BIN) $(LIBRARY_BIN) $(MATH_LIBRARY_BIN) $(APPS_BIN) $(BUILD)/librecalc.dfu
 
+# Same compact build as `all`, with development-only settings enabled.  Keeping this as a
+# dependency also makes both `make dev` and `make all dev` behave consistently.
+dev: all
+
 help:
 	@echo 'make                         build the bootloader, kernel, and combined DFU'
+	@echo 'make dev                     compact build with development-only settings enabled'
 	@echo 'make bootloader              build the bootloader DFU and raw artifacts'
 	@echo 'make kernel                  build the apps and kernel; BOOT=<app> picks the app it boots,'
 	@echo 'make clean                   remove generated files'
@@ -50,31 +60,31 @@ bootloader: | $(BUILD)
 	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(BUILD)/librecalc-bootloader.dfu
 
 kernel: | $(BUILD)
-	cargo build --release --package graphite-ui-library
-	$(LLD) -T tools/library.ld --gc-sections target/thumbv7em-none-eabihf/release/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
+	$(CARGO_FIRMWARE) --package graphite-ui-library
+	$(LLD) -T tools/library.ld --gc-sections $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
 	$(OBJCOPY) -O binary $(BUILD)/graphite-ui.elf $(LIBRARY_BIN)
-	cargo build --release --package librecalc-math-library
-	$(LLD) -T tools/math-library.ld --gc-sections target/thumbv7em-none-eabihf/release/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
+	$(CARGO_FIRMWARE) --package librecalc-math-library
+	$(LLD) -T tools/math-library.ld --gc-sections $(FIRMWARE_TARGET)/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-math.elf $(MATH_LIBRARY_BIN)
-	cargo build --release $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash) $(if $(filter dev,$(MAKECMDGOALS)),--features librecalc-settings/dev)
+	$(CARGO_FIRMWARE) $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash) $(if $(filter dev,$(MAKECMDGOALS)),--features librecalc-settings/dev)
 	: > $(APPS_BIN)
 	for app in $(APPS); do \
 		truncate -s %4096 $(APPS_BIN) && \
 		address=$$((0x90100000 + $$(stat -c %s $(APPS_BIN)))) && \
-		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap target/thumbv7em-none-eabihf/release/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
+		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap $(FIRMWARE_TARGET)/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
 		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --gc-sections $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
 		$(OBJCOPY) -O binary $(BUILD)/$$app.elf $(BUILD)/$$app.bin && \
 		cat $(BUILD)/$$app.bin >> $(APPS_BIN) || exit 1; \
 	done
 	$(OBJCOPY) --strip-all --keep-symbol=__app_header $(BUILD)/$(BOOT).elf $(BUILD)/boot.sym
-	cargo build --release --package librecalc-kernel $(DEV_FLAG)
-	cp target/thumbv7em-none-eabihf/release/librecalc-kernel $(BUILD)/librecalc-kernel.elf
+	$(CARGO_KERNEL) --package librecalc-kernel $(DEV_FLAG)
+	cp $(KERNEL_TARGET)/librecalc-kernel $(BUILD)/librecalc-kernel.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-kernel.elf $(KERNEL_BIN)
 
 example-hello: | $(BUILD)
-	cargo build --release --package unboundos-example-hello
+	$(CARGO_FIRMWARE) --package unboundos-example-hello
 	mkdir -p $(dir $(EXAMPLE_HELLO_BIN))
-	$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap target/thumbv7em-none-eabihf/release/libunboundos_example_hello.a -o $(BUILD)/hello-world.lca
+	$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap $(FIRMWARE_TARGET)/libunboundos_example_hello.a -o $(BUILD)/hello-world.lca
 	$(LLD) -T tools/app.ld --defsym=__app_flash=0x90200000 --gc-sections $(BUILD)/hello-world.lca -o $(BUILD)/hello-world.elf
 	$(OBJCOPY) -O binary $(BUILD)/hello-world.elf $(EXAMPLE_HELLO_BIN)
 	truncate -s 65536 $(EXAMPLE_HELLO_BIN)
