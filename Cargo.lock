@@ -813,6 +813,7 @@ version = "0.1.0"
 dependencies = [
  "graphite-ui",
  "librecalc-abi",
+ "librecalc-math",
  "serde_json",
 ]
 
@@ -841,6 +842,7 @@ version = "0.1.0"
 dependencies = [
  "graphite-ui",
  "librecalc-abi",
+ "librecalc-math",
 ]
 
 [[package]]

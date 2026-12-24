@@ -1,8 +1,8 @@
 use crate::{
     dimension::{Dim, Quantity},
     error::EvalError,
-    formatting::integer_power,
     lexer::Token,
+    math_bridge,
     unit_parser::parse_unit_expression,
 };
 
@@ -49,7 +49,11 @@ impl Parser<'_> {
             if left.dimension != right.dimension {
                 return Err(error);
             }
-            left.value += if subtract { -right.value } else { right.value };
+            left.value = if subtract {
+                math_bridge::subtract(left.value, right.value)?
+            } else {
+                math_bridge::add(left.value, right.value)?
+            };
         }
         Ok(left)
     }
@@ -61,28 +65,25 @@ impl Parser<'_> {
                 Some(Token::Multiply) => {
                     self.position += 1;
                     let right = self.parse_unary()?;
-                    left = multiply(left, right);
+                    left = multiply(left, right)?;
                 }
                 Some(Token::Divide) => {
                     self.position += 1;
                     let right = self.parse_unary()?;
-                    if right.value == 0.0 {
-                        return Err(EvalError::DivisionByZero);
-                    }
                     left = Quantity {
-                        value: left.value / right.value,
+                        value: math_bridge::divide(left.value, right.value)?,
                         dimension: left.dimension.divide(right.dimension),
                     };
                 }
                 Some(Token::Unit(_) | Token::LeftParenthesis) => {
-                    left = multiply(left, self.parse_unary()?);
+                    left = multiply(left, self.parse_unary()?)?;
                 }
                 Some(Token::Number(_)) if left.dimension != Dim::NONE => {
                     let right = self.parse_unary()?;
                     if left.dimension != right.dimension {
                         return Err(EvalError::IncompatibleAdjacentQuantities);
                     }
-                    left.value += right.value;
+                    left.value = math_bridge::add(left.value, right.value)?;
                 }
                 _ => break,
             }
@@ -97,13 +98,14 @@ impl Parser<'_> {
                 if let (Some(Token::Number(number)), Some(Token::Unit(unit))) = (
                     self.tokens.get(self.position).cloned(),
                     self.tokens.get(self.position + 1).cloned(),
-                ) && parse_unit_expression(&unit)?.offset != 0.0
-                {
-                    self.position += 1;
-                    return self.quantity_from_number(-number);
+                ) {
+                    if parse_unit_expression(&unit)?.offset != 0.0 {
+                        self.position += 1;
+                        return self.quantity_from_number(math_bridge::subtract(0.0, number)?);
+                    }
                 }
                 let mut quantity = self.parse_unary()?;
-                quantity.value = -quantity.value;
+                quantity.value = math_bridge::subtract(0.0, quantity.value)?;
                 Ok(quantity)
             }
             Some(Token::Plus) => {
@@ -141,7 +143,7 @@ impl Parser<'_> {
                         return Err(EvalError::NonComposableTemperature);
                     }
                     return Ok(Quantity {
-                        value: inner.value * parsed.factor,
+                        value: math_bridge::multiply(inner.value, parsed.factor)?,
                         dimension: inner.dimension.multiply(parsed.dimension),
                     });
                 }
@@ -169,10 +171,13 @@ impl Parser<'_> {
         }
         self.position += 1;
         let exponent = self.parse_integer_exponent()?;
-        if quantity.value == 0.0 && exponent < 0 {
-            return Err(EvalError::DivisionByZero);
-        }
-        quantity.value = integer_power(quantity.value, exponent);
+        quantity.value = math_bridge::power(quantity.value, exponent).map_err(|error| {
+            if quantity.value == 0.0 && exponent < 0 {
+                EvalError::DivisionByZero
+            } else {
+                error
+            }
+        })?;
         quantity.dimension = quantity.dimension.power(exponent);
         Ok(quantity)
     }
@@ -218,14 +223,14 @@ impl Parser<'_> {
 fn quantity_with_unit(number: f64, unit: &str) -> Result<Quantity, EvalError> {
     let parsed = parse_unit_expression(unit)?;
     Ok(Quantity {
-        value: number * parsed.factor + parsed.offset,
+        value: math_bridge::add(math_bridge::multiply(number, parsed.factor)?, parsed.offset)?,
         dimension: parsed.dimension,
     })
 }
 
-fn multiply(left: Quantity, right: Quantity) -> Quantity {
-    Quantity {
-        value: left.value * right.value,
+fn multiply(left: Quantity, right: Quantity) -> Result<Quantity, EvalError> {
+    Ok(Quantity {
+        value: math_bridge::multiply(left.value, right.value)?,
         dimension: left.dimension.multiply(right.dimension),
-    }
+    })
 }

@@ -19,33 +19,39 @@ pub enum Modal {
 
 pub struct AppState {
     pub editor: EquationEditor,
-    pub result: Result<AnalysisResult, AnalysisError>,
+    pub result: Option<Result<AnalysisResult, AnalysisError>>,
     pub modal: Modal,
 }
 
 impl AppState {
     pub fn new() -> Self {
-        let editor = EquationEditor::new("C3H8 + O2 -> CO2 + H2O");
-        let result = analyze_equation(editor.text());
         Self {
-            editor,
-            result,
+            editor: EquationEditor::new(""),
+            result: None,
             modal: Modal::None,
         }
     }
 
-    pub fn recompute(&mut self) {
-        self.result = analyze_equation(self.editor.text());
+    pub fn analyze(&mut self) {
+        self.result = if self.editor.text().trim().is_empty() {
+            None
+        } else {
+            Some(analyze_equation(self.editor.text()))
+        };
+    }
+
+    pub fn input_changed(&mut self) {
+        self.result = None;
     }
 
     pub fn replace_equation(&mut self, equation: &str) {
         self.editor.replace(equation);
-        self.recompute();
+        self.analyze();
     }
 
     pub fn clear(&mut self) {
         self.editor.clear();
-        self.recompute();
+        self.result = None;
     }
 }
 

@@ -1,9 +1,15 @@
 use alloc::{format, string::String, vec, vec::Vec};
 
-use crate::{
-    fraction::gcd_u32,
-    model::{HalfEquation, Species},
-};
+use crate::model::{HalfEquation, Species};
+
+fn gcd_u32(mut left: u32, mut right: u32) -> u32 {
+    while right != 0 {
+        let remainder = left % right;
+        left = right;
+        right = remainder;
+    }
+    left.max(1)
+}
 
 pub fn balance_pair(left: &Species, right: &Species) -> Option<HalfEquation> {
     let key = shared_key(left, right)?;

@@ -23,6 +23,38 @@ impl EquationEditor {
         output
     }
 
+    pub fn side_displays(&self) -> (String, String) {
+        let separator = self
+            .text
+            .find("->")
+            .map(|position| (position, 2))
+            .or_else(|| self.text.find('=').map(|position| (position, 1)));
+        let Some((position, length)) = separator else {
+            return (self.display(), String::new());
+        };
+        let mut left = String::from(self.text[..position].trim());
+        let mut right = String::from(self.text[position + length..].trim());
+        if self.cursor <= position {
+            let trimmed_start =
+                self.text[..position].len() - self.text[..position].trim_start().len();
+            let cursor = self.cursor.saturating_sub(trimmed_start).min(left.len());
+            left.insert(cursor, '|');
+        } else {
+            let raw_right = &self.text[position + length..];
+            let trimmed_start = raw_right.len() - raw_right.trim_start().len();
+            let cursor = self
+                .cursor
+                .saturating_sub(position + length + trimmed_start)
+                .min(right.len());
+            right.insert(cursor, '|');
+        }
+        (left, right)
+    }
+
+    pub fn has_arrow(&self) -> bool {
+        self.text.contains("->") || self.text.contains('=')
+    }
+
     pub fn replace(&mut self, text: &str) {
         self.text = String::from(text);
         self.cursor = self.text.len();

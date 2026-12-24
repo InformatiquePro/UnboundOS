@@ -67,19 +67,3 @@ fn trim_zeros(mut value: u64, width: usize) -> String {
     }
     String::from_utf8(buffer).unwrap_or_default()
 }
-
-pub fn integer_power(mut base: f64, exponent: i8) -> f64 {
-    if exponent == 0 {
-        return 1.0;
-    }
-    let mut result = 1.0;
-    let mut remaining = exponent.unsigned_abs();
-    while remaining > 0 {
-        if remaining & 1 == 1 {
-            result *= base;
-        }
-        base *= base;
-        remaining >>= 1;
-    }
-    if exponent < 0 { 1.0 / result } else { result }
-}

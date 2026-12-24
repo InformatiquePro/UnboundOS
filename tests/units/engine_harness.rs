@@ -1,11 +1,51 @@
 extern crate alloc;
 
+mod math_bridge {
+    use crate::error::EvalError;
+
+    fn finite(value: f64) -> Result<f64, EvalError> {
+        value
+            .is_finite()
+            .then_some(value)
+            .ok_or(EvalError::NonFiniteResult)
+    }
+
+    pub fn add(left: f64, right: f64) -> Result<f64, EvalError> {
+        finite(left + right)
+    }
+
+    pub fn subtract(left: f64, right: f64) -> Result<f64, EvalError> {
+        finite(left - right)
+    }
+
+    pub fn multiply(left: f64, right: f64) -> Result<f64, EvalError> {
+        finite(left * right)
+    }
+
+    pub fn divide(left: f64, right: f64) -> Result<f64, EvalError> {
+        if right == 0.0 {
+            Err(EvalError::DivisionByZero)
+        } else {
+            finite(left / right)
+        }
+    }
+
+    pub fn power(base: f64, exponent: i8) -> Result<f64, EvalError> {
+        if base == 0.0 && exponent < 0 {
+            return Err(EvalError::DivisionByZero);
+        }
+        finite(base.powi(i32::from(exponent)))
+    }
+}
+
 #[path = "../../apps/units/src/catalog.rs"]
 mod catalog;
 #[path = "../../apps/units/src/conversion.rs"]
 mod conversion;
 #[path = "../../apps/units/src/dimension.rs"]
 mod dimension;
+#[path = "../../apps/units/src/editor.rs"]
+mod editor;
 #[path = "../../apps/units/src/engine.rs"]
 mod engine;
 #[path = "../../apps/units/src/error.rs"]
@@ -209,4 +249,53 @@ fn english_labels_and_errors_remain_available() {
         EvalError::IncompatibleTargetUnit.message(false),
         "Unite cible incompatible"
     );
+}
+
+#[test]
+fn converts_fresh_non_preset_inputs_across_domains() {
+    let cases = [
+        ("(1/3) L -> mL", "333.333333", "mL"),
+        ("2 h 30 min -> s", "9000", "s"),
+        ("7.25 mi -> km", "11.667744", "km"),
+        ("3.5 m/s * 12 s -> m", "42", "m"),
+        ("750 mg / 0.25 L -> g.L-1", "3", "g.L-1"),
+        ("1 N * 2 m -> J", "2", "J"),
+        ("101325 Pa -> atm", "1", "atm"),
+        ("1 m / 3 -> cm", "33.333333", "cm"),
+        ("(2+3) km -> m", "5000", "m"),
+        ("5e-3 mol -> mmol", "5", "mmol"),
+        ("72 km/h * 15 min -> km", "18", "km"),
+        ("2000 uL -> mL", "2", "mL"),
+    ];
+    for (input, value, unit) in cases {
+        assert_conversion(input, value, unit);
+    }
+}
+
+#[test]
+fn expression_editor_supports_empty_start_and_middle_edits() {
+    let mut editor = editor::ExpressionEditor::new();
+    assert_eq!(editor.text(), "");
+    assert_eq!(editor.display(), "|");
+    assert!(editor.insert("12 m"));
+    editor.move_left();
+    editor.move_left();
+    assert!(editor.insert("0"));
+    assert_eq!(editor.text(), "120 m");
+    assert_eq!(editor.display(), "120| m");
+    assert!(editor.backspace());
+    assert_eq!(editor.text(), "12 m");
+    editor.clear();
+    assert!(editor.insert("2"));
+    assert!(editor.insert_unit("h"));
+    assert_eq!(editor.text(), "2 h");
+}
+
+#[test]
+fn expression_editor_rejects_an_overlong_unit_atomically() {
+    let mut editor = editor::ExpressionEditor::new();
+    assert!(editor.insert(&"1".repeat(179)));
+    let before = String::from(editor.text());
+    assert!(!editor.insert_unit("km"));
+    assert_eq!(editor.text(), before);
 }

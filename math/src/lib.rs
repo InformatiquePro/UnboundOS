@@ -8,7 +8,9 @@ pub mod arena;
 pub mod bytecode;
 pub mod calculus;
 pub mod diff;
+pub mod exact;
 pub mod linalg;
+pub mod numeric;
 pub mod parser;
 pub mod simplify;
 pub mod solvers;
@@ -165,6 +167,25 @@ pub fn solve_linear(
     sol_out: &mut [f64; 8],
 ) -> Result<u8, MathErr> {
     unsafe { ((*TABLE).solve_linear)(rows, cols, aug_matrix, sol_out) }
+}
+
+#[inline]
+pub fn solve_positive_integer_nullspace(
+    rows: u8,
+    cols: u8,
+    matrix: &[i64],
+    output: &mut [i64],
+) -> usize {
+    unsafe { ((*TABLE).solve_positive_integer_nullspace)(rows, cols, matrix, output) }
+}
+
+#[inline]
+pub fn real_operation(
+    operation: RealOperation,
+    left: f64,
+    right: f64,
+) -> Result<f64, MathErr> {
+    unsafe { ((*TABLE).real_operation)(operation, left, right) }
 }
 
 #[inline]

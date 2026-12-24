@@ -25,11 +25,17 @@ pub fn render_app(ui: &mut Ui, state: &mut AppState) {
             if focused {
                 handle_editor_keys(ui, state);
             }
-            ui.list_row(Icon::Pencil, strings.insert, "Toolbox")
-                .on_click(|| open_toolbox(ui, state));
+            ui.row().gap(6).show(|ui| {
+                ui.button(tr(french, "Ajouter", "Add"))
+                    .on_click(|| open_toolbox(ui, state));
+                ui.button(tr(french, "Analyser", "Analyze")).on_click(|| {
+                    state.analyze();
+                    ui.set_focus(0);
+                });
+            });
 
             match &state.result {
-                Ok(result) => {
+                Some(Ok(result)) => {
                     if let Some(equation) = &result.balanced_equation {
                         section_card(
                             ui,
@@ -63,12 +69,13 @@ pub fn render_app(ui: &mut Ui, state: &mut AppState) {
                         }
                     });
                 }
-                Err(error) => render_error(ui, *error, surface, secondary),
+                Some(Err(error)) => render_error(ui, *error, surface, secondary),
+                None => render_empty(ui, surface, secondary, french),
             }
         });
 
     ui.hints(&[
-        ("EXE", tr(french, "Inserer ->", "Insert ->")),
+        ("EXE", tr(french, "Fleche / Analyser", "Arrow / Analyze")),
         ("Toolbox", strings.hint_toolbox),
         ("Back", strings.hint_back),
     ]);
@@ -93,19 +100,28 @@ fn render_editor(ui: &mut Ui, state: &AppState) -> bool {
     let surface = ui.theme.surface;
     let accent = ui.theme.accent;
     let secondary = ui.theme.secondary;
-    ui.row()
+    let french = is_french();
+    let (left, right) = state.editor.side_displays();
+    ui.column()
         .focusable()
         .background(surface)
         .radius(10)
         .padding(10, 8)
+        .gap(4)
         .show(|ui| {
-            if state.editor.text().is_empty() {
-                ui.text("C3H8 + O2 -> CO2 + H2O").color(secondary);
-            } else {
-                ui.text(&state.editor.display())
-                    .font(Font::BodyStrong)
-                    .color(accent);
-            }
+            ui.text(tr(french, "Reactifs", "Reactants"))
+                .font(Font::SmallStrong)
+                .color(AMBER_600);
+            ui.text(if left.is_empty() { "H2 + O2" } else { &left })
+                .font(Font::BodyStrong)
+                .color(if left.is_empty() { secondary } else { accent });
+            ui.text("↓  ->").font(Font::SmallStrong).color(secondary);
+            ui.text(tr(french, "Produits", "Products"))
+                .font(Font::SmallStrong)
+                .color(EMERALD_600);
+            ui.text(if right.is_empty() { "H2O" } else { &right })
+                .font(Font::BodyStrong)
+                .color(if right.is_empty() { secondary } else { accent });
         })
         .focused
 }
@@ -134,10 +150,12 @@ fn handle_editor_keys(ui: &mut Ui, state: &mut AppState) {
         state.editor.insert("=");
         true
     } else if ui.take(Key::EXE) {
-        if !state.editor.text().contains("->") && !state.editor.text().contains('=') {
+        if !state.editor.has_arrow() {
             state.editor.insert(" -> ");
+            state.input_changed();
             true
         } else {
+            state.analyze();
             false
         }
     } else if let Some(character) = ui.typed() {
@@ -147,8 +165,35 @@ fn handle_editor_keys(ui: &mut Ui, state: &mut AppState) {
         false
     };
     if changed {
-        state.recompute();
+        state.input_changed();
     }
+}
+
+fn render_empty(ui: &mut Ui, surface: u16, secondary: u16, french: bool) {
+    ui.column()
+        .focusable()
+        .background(surface)
+        .radius(10)
+        .padding(10, 8)
+        .gap(3)
+        .show(|ui| {
+            ui.text(tr(french, "Construisez la reaction", "Build the reaction"))
+                .font(Font::SmallStrong);
+            ui.text(tr(
+                french,
+                "EXE place la fleche, puis lance l'analyse.",
+                "EXE inserts the arrow, then runs analysis.",
+            ))
+            .font(Font::Small)
+            .color(secondary);
+            ui.text(tr(
+                french,
+                "Toolbox ajoute elements, ions ou exemples.",
+                "Toolbox adds elements, ions, or examples.",
+            ))
+            .font(Font::Small)
+            .color(secondary);
+        });
 }
 
 fn render_error(ui: &mut Ui, error: AnalysisError, surface: u16, secondary: u16) {

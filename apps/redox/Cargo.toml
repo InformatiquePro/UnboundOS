@@ -13,6 +13,7 @@ bench = false
 [dependencies]
 graphite-ui.workspace = true
 librecalc-abi.workspace = true
+librecalc-math = { path = "../../math" }
 
 # Turns languages/*.json into Rust (see tools/i18n.rs).
 [build-dependencies]

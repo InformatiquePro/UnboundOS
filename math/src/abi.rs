@@ -136,6 +136,16 @@ pub enum MathErr {
     InvalidArgCount = 8,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RealOperation {
+    Add = 0,
+    Subtract = 1,
+    Multiply = 2,
+    Divide = 3,
+    IntegerPower = 4,
+}
+
 pub type ExternalCasFn = fn(input: &str, out_buf: &mut [u8]) -> Result<usize, MathErr>;
 
 #[repr(C)]
@@ -195,4 +205,10 @@ pub struct MathTable {
     // 9. Passerelle KhiCAS / Giac
     pub register_cas_backend: fn(ctx: &mut MathContext, backend: ExternalCasFn),
     pub eval_cas_raw: fn(ctx: &mut MathContext, input: &str, out_buf: &mut [u8]) -> Result<usize, MathErr>,
+
+    // 10. Extensions ABI (toujours ajouter les nouvelles entrées à la fin)
+    pub solve_positive_integer_nullspace:
+        fn(rows: u8, cols: u8, matrix: &[i64], output: &mut [i64]) -> usize,
+    pub real_operation:
+        fn(operation: RealOperation, left: f64, right: f64) -> Result<f64, MathErr>,
 }

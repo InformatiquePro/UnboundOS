@@ -385,3 +385,102 @@ fn sums_and_products_reject_non_finite_or_unbounded_ranges() {
         assert_eq!(evaluate(source), Err(MathErr::DomainError), "{source}");
     }
 }
+
+#[test]
+fn exact_positive_nullspace_solves_and_normalizes_chemical_matrices() {
+    let mut output = [0i64; 8];
+
+    // H2 + O2 -> H2O
+    assert_eq!(
+        crate::exact::solve_positive_integer_nullspace(2, 3, &[2, 0, -2, 0, 2, -1], &mut output,),
+        3
+    );
+    assert_eq!(&output[..3], &[2, 1, 2]);
+
+    // Al + HCl -> AlCl3 + H2
+    assert_eq!(
+        crate::exact::solve_positive_integer_nullspace(
+            3,
+            4,
+            &[1, 0, -1, 0, 0, 1, 0, -2, 0, 1, -3, 0],
+            &mut output,
+        ),
+        4
+    );
+    assert_eq!(&output[..4], &[2, 6, 2, 3]);
+}
+
+#[test]
+fn exact_positive_nullspace_rejects_bad_shapes_and_non_positive_solutions() {
+    let mut output = [91i64; 4];
+    for (rows, cols, matrix) in [
+        (0, 2, &[][..]),
+        (1, 1, &[0][..]),
+        (1, 3, &[1, -1][..]),
+        (1, 2, &[1, 1][..]),
+    ] {
+        assert_eq!(
+            crate::exact::solve_positive_integer_nullspace(rows, cols, matrix, &mut output),
+            0
+        );
+    }
+    assert_eq!(output, [91; 4]);
+}
+
+#[test]
+fn exact_positive_nullspace_handles_large_coefficients_without_wrapping() {
+    let mut output = [0i64; 2];
+    assert_eq!(
+        crate::exact::solve_positive_integer_nullspace(
+            1,
+            2,
+            &[i64::MAX, -(i64::MAX - 1)],
+            &mut output,
+        ),
+        2
+    );
+    assert_eq!(output, [i64::MAX - 1, i64::MAX]);
+}
+
+#[test]
+fn shared_real_operations_reject_invalid_and_non_finite_results() {
+    use crate::abi::RealOperation;
+    use crate::numeric::real_operation;
+
+    assert_eq!(real_operation(RealOperation::Add, 1.5, 2.0), Ok(3.5));
+    assert_eq!(real_operation(RealOperation::Subtract, 1.5, 2.0), Ok(-0.5));
+    assert_eq!(real_operation(RealOperation::Multiply, 1.5, 2.0), Ok(3.0));
+    assert_eq!(real_operation(RealOperation::Divide, 3.0, 2.0), Ok(1.5));
+    assert_eq!(real_operation(RealOperation::IntegerPower, 2.0, -3.0), Ok(0.125));
+    assert_eq!(
+        real_operation(RealOperation::Divide, 1.0, 0.0),
+        Err(MathErr::DomainError)
+    );
+    assert_eq!(
+        real_operation(RealOperation::IntegerPower, 0.0, -1.0),
+        Err(MathErr::DomainError)
+    );
+    assert_eq!(
+        real_operation(RealOperation::Multiply, f64::MAX, 2.0),
+        Err(MathErr::Overflow)
+    );
+}
+
+#[test]
+fn math_table_extensions_are_append_only() {
+    use core::mem::{offset_of, size_of};
+
+    let pointer_size = size_of::<usize>();
+    assert_eq!(
+        offset_of!(crate::abi::MathTable, solve_positive_integer_nullspace),
+        offset_of!(crate::abi::MathTable, eval_cas_raw) + pointer_size
+    );
+    assert_eq!(
+        offset_of!(crate::abi::MathTable, real_operation),
+        offset_of!(crate::abi::MathTable, solve_positive_integer_nullspace) + pointer_size
+    );
+    assert_eq!(
+        size_of::<crate::abi::MathTable>(),
+        offset_of!(crate::abi::MathTable, real_operation) + pointer_size
+    );
+}

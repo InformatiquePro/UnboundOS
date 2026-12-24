@@ -25,15 +25,15 @@ pub fn render_app(ui: &mut Ui, state: &mut AppState) {
         .padding(10, 4)
         .gap(8)
         .show(|ui| {
-            ui.text_field("Ex: 9 mol/L en mmol/L", &state.expression)
-                .on_change(|next| state.set_expression(next, en));
+            crate::input_view::render_editor_and_handle(ui, state, en);
 
             render_action_bar(ui, state, en);
             match &state.result {
-                Ok(output) => {
+                Some(Ok(output)) => {
                     render_result(ui, state, output, accent, secondary, &mut quick_target, en)
                 }
-                Err(error) => render_error(ui, *error, surface, secondary, en),
+                Some(Err(error)) => render_error(ui, *error, surface, secondary, en),
+                None => crate::input_view::render_empty(ui, surface, secondary, en),
             }
         });
 
@@ -41,7 +41,8 @@ pub fn render_app(ui: &mut Ui, state: &mut AppState) {
         state.set_target(&unit, en);
     }
     ui.hints(&[
-        ("Toolbox", tr(en, "Formules / Unites", "Formulas / Units")),
+        ("EXE", tr(en, "Choisir la cible", "Choose target")),
+        ("Toolbox", tr(en, "Unites / Formules", "Units / Formulas")),
         ("Back", tr(en, "Quitter", "Exit")),
     ]);
     crate::modals::render_modal(ui, state, en);
@@ -53,7 +54,7 @@ fn handle_global_keys(ui: &mut Ui, state: &mut AppState) {
     }
     if matches!(state.modal, Modal::None) && ui.take(Key::Toolbox) {
         state.modal = Modal::Toolbox {
-            tab: ToolboxTab::Formulas,
+            tab: ToolboxTab::Units,
         };
         ui.set_focus(0);
     }
@@ -61,13 +62,13 @@ fn handle_global_keys(ui: &mut Ui, state: &mut AppState) {
 
 fn render_action_bar(ui: &mut Ui, state: &mut AppState, en: bool) {
     let convert_label = state.target_unit.as_ref().map_or_else(
-        || String::from(tr(en, "-> Convertir", "-> Convert")),
+        || String::from(tr(en, "Choisir cible", "Choose target")),
         |target| format!("-> {target}"),
     );
     ui.row().gap(6).show(|ui| {
-        ui.button(tr(en, "Formules", "Formulas")).on_click(|| {
+        ui.button(tr(en, "Unites", "Units")).on_click(|| {
             state.modal = Modal::Toolbox {
-                tab: ToolboxTab::Formulas,
+                tab: ToolboxTab::Units,
             };
             ui.set_focus(0);
         });
@@ -77,9 +78,9 @@ fn render_action_bar(ui: &mut Ui, state: &mut AppState, en: bool) {
             };
             ui.set_focus(0);
         });
-        ui.button(tr(en, "Unites", "Units")).on_click(|| {
+        ui.button(tr(en, "Formules", "Formulas")).on_click(|| {
             state.modal = Modal::Toolbox {
-                tab: ToolboxTab::Units,
+                tab: ToolboxTab::Formulas,
             };
             ui.set_focus(0);
         });

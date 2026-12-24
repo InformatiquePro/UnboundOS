@@ -1,4 +1,4 @@
-use crate::{catalog::lookup_unit, dimension::Dim, error::EvalError, formatting::integer_power};
+use crate::{catalog::lookup_unit, dimension::Dim, error::EvalError, math_bridge};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ParsedUnit {
@@ -67,7 +67,7 @@ pub fn parse_unit_expression(raw: &str) -> Result<ParsedUnit, EvalError> {
         if denominator {
             exponent = -exponent;
         }
-        factor *= integer_power(unit.factor, exponent);
+        factor = math_bridge::multiply(factor, math_bridge::power(unit.factor, exponent)?)?;
         dimension = dimension.multiply(unit.dimension.power(exponent));
         found_unit = true;
         last_was_slash = false;

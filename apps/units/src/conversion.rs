@@ -1,7 +1,7 @@
 use alloc::{string::String, vec::Vec};
 
 use crate::{
-    dimension::Quantity, error::EvalError, formatting::format_number,
+    dimension::Quantity, error::EvalError, formatting::format_number, math_bridge,
     unit_parser::parse_unit_expression,
 };
 
@@ -26,10 +26,10 @@ pub fn convert_to(quantity: Quantity, unit: &str) -> Result<ConversionItem, Eval
     if parsed.dimension != quantity.dimension {
         return Err(EvalError::IncompatibleTargetUnit);
     }
-    let value = (quantity.value - parsed.offset) / parsed.factor;
-    if !value.is_finite() {
-        return Err(EvalError::NonFiniteResult);
-    }
+    let value = math_bridge::divide(
+        math_bridge::subtract(quantity.value, parsed.offset)?,
+        parsed.factor,
+    )?;
     Ok(ConversionItem {
         unit_label: String::from(unit),
         formatted_value: format_number(value),

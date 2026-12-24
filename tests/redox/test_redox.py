@@ -41,7 +41,7 @@ class RedoxArchitectureTests(unittest.TestCase):
     def test_application_is_split_by_responsibility(self) -> None:
         expected = {
             "analysis.rs", "app.rs", "balance.rs", "editor.rs", "equation.rs",
-            "error.rs", "formula.rs", "fraction.rs", "half_reaction.rs", "model.rs",
+            "error.rs", "formula.rs", "half_reaction.rs", "math_bridge.rs", "model.rs",
             "modals.rs", "normalize.rs", "presets.rs", "view.rs",
         }
         files = {path.name for path in SOURCE.glob("*.rs")}
@@ -51,7 +51,7 @@ class RedoxArchitectureTests(unittest.TestCase):
     def test_engine_is_independent_from_the_user_interface(self) -> None:
         modules = {
             "analysis.rs", "balance.rs", "equation.rs", "error.rs", "formula.rs",
-            "fraction.rs", "half_reaction.rs", "model.rs", "normalize.rs",
+            "half_reaction.rs", "model.rs", "normalize.rs",
         }
         for module in modules:
             source = (SOURCE / module).read_text()
@@ -67,6 +67,16 @@ class RedoxArchitectureTests(unittest.TestCase):
             if len(path.read_text().splitlines()) > 260
         }
         self.assertEqual(oversized, {})
+
+    def test_ui_starts_empty_and_exact_solver_is_shared(self) -> None:
+        app = (SOURCE / "app.rs").read_text()
+        bridge = (SOURCE / "math_bridge.rs").read_text()
+        balance = (SOURCE / "balance.rs").read_text()
+        self.assertIn('EquationEditor::new("")', app)
+        self.assertNotIn("C3H8 + O2 -> CO2 + H2O", app)
+        self.assertIn("librecalc_math::solve_positive_integer_nullspace", bridge)
+        self.assertIn("solve_positive_integer_nullspace", balance)
+        self.assertFalse((SOURCE / "fraction.rs").exists())
 
 
 if __name__ == "__main__":

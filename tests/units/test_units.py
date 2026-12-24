@@ -48,7 +48,9 @@ class UnitsArchitectureTests(unittest.TestCase):
             "engine.rs",
             "error.rs",
             "formatting.rs",
+            "input_view.rs",
             "lexer.rs",
+            "math_bridge.rs",
             "modals.rs",
             "normalize.rs",
             "parser.rs",
@@ -89,6 +91,22 @@ class UnitsArchitectureTests(unittest.TestCase):
             if len(path.read_text().splitlines()) > 260
         }
         self.assertEqual(oversized, {})
+
+    def test_ui_starts_empty_and_numeric_work_is_shared(self) -> None:
+        app = (UNITS_SOURCE / "app.rs").read_text()
+        bridge = (UNITS_SOURCE / "math_bridge.rs").read_text()
+        parser = (UNITS_SOURCE / "parser.rs").read_text()
+        self.assertIn("ExpressionEditor::new()", app)
+        self.assertNotIn("48m + 8km", app)
+        self.assertIn("librecalc_math::real_operation", bridge)
+        self.assertIn("RealOperation::Divide", bridge)
+        self.assertNotIn("integer_power", parser)
+
+    def test_explicit_target_replaces_a_previous_toolbox_target(self) -> None:
+        app = (UNITS_SOURCE / "app.rs").read_text()
+        self.assertIn("fn input_changed", app)
+        self.assertIn("has_conversion_marker", app)
+        self.assertIn("self.target_unit = None", app)
 
 
 if __name__ == "__main__":

@@ -186,7 +186,7 @@ fn apply_action(ui: &mut Ui, state: &mut AppState, action: ModalAction) {
         }
         ModalAction::Insert(token) => {
             state.editor.insert_token(token, false);
-            state.recompute();
+            state.input_changed();
             state.modal = Modal::None;
         }
         ModalAction::Load(equation) => {
@@ -202,7 +202,7 @@ fn apply_action(ui: &mut Ui, state: &mut AppState, action: ModalAction) {
         }
         ModalAction::InsertConfigured { token, glue } => {
             state.editor.insert_token(&token, glue);
-            state.recompute();
+            state.input_changed();
             state.modal = Modal::None;
         }
     }
