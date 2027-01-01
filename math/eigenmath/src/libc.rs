@@ -3,7 +3,6 @@
 //! compiler_builtins (memcpy, memset, strlen and most of math.h) provide.
 
 use alloc::string::String;
-use core::fmt::Write;
 #[cfg(target_arch = "arm")]
 use alloc::alloc::{alloc, dealloc};
 #[cfg(target_arch = "arm")]
@@ -110,38 +109,7 @@ unsafe extern "C" fn atof(s: *const c_char) -> f64 {
 /// printf("%g"): 6 significant digits, trailing zeros removed, exponent when it is
 /// below -4 or at least 6.
 pub fn format_g(value: f64, out: &mut String) {
-    if value.is_nan() {
-        out.push_str("nan");
-        return;
-    }
-    if value.is_infinite() {
-        out.push_str(if value < 0.0 { "-inf" } else { "inf" });
-        return;
-    }
-    let mut scientific = String::new();
-    let _ = write!(scientific, "{value:.5e}");
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let exponent: i32 = exponent.parse().unwrap_or(0);
-    let start = out.len();
-    if (-4..6).contains(&exponent) {
-        let _ = write!(out, "{value:.*}", (5 - exponent) as usize);
-        trim_fraction(out, start);
-    } else {
-        out.push_str(mantissa);
-        trim_fraction(out, start);
-        let _ = write!(out, "e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs());
-    }
-}
-
-fn trim_fraction(out: &mut String, start: usize) {
-    if out[start..].contains('.') {
-        while out.ends_with('0') {
-            out.pop();
-        }
-        if out.ends_with('.') {
-            out.pop();
-        }
-    }
+    out.push_str(&librecalc_numeric::format_g(value));
 }
 
 #[unsafe(no_mangle)]

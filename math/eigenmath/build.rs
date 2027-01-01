@@ -21,7 +21,8 @@ fn main() {
             .flag("-mcpu=cortex-m7")
             .flag("-mfpu=fpv5-d16")
             .flag("-mfloat-abi=hard")
-            .flag("-ffreestanding");
+            .flag("-ffreestanding")
+            .define("LIBRECALC_SHARED_PRIMETAB", None);
     } else {
         build.define("LIBRECALC_EIGENMATH_HOST", None);
         println!("cargo:rustc-link-lib=m");

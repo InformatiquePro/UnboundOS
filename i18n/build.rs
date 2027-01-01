@@ -102,6 +102,10 @@ fn main() {
         );
     }
     out += "];\n";
+    out = out.replace(
+        "static CATALOG:",
+        "#[cfg(feature = \"shared-library\")]\nstatic CATALOG:",
+    );
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("catalog.rs"),
         out,

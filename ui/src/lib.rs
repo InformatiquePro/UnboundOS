@@ -45,6 +45,7 @@ macro_rules! library {
             $(pub $name: fn($($ty),*) $(-> $ret)?,)*
         }
 
+        #[cfg(any(not(target_os = "none"), feature = "shared-library"))]
         #[unsafe(no_mangle)]
         #[unsafe(link_section = ".graphite_ui_table")]
         static GRAPHITE_UI_TABLE: Table = Table {

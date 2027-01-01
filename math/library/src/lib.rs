@@ -3,6 +3,35 @@
 
 extern crate alloc;
 
+use alloc::string::String;
+
+include!(concat!(env!("OUT_DIR"), "/primetab.rs"));
+
+#[used]
+#[unsafe(link_section = ".librecalc_math_keep")]
+static KEEP_NUMERIC: (
+    fn(&librecalc_numeric::Expr, &[f64]) -> f64,
+    fn(&str, &librecalc_numeric::Names, librecalc_numeric::Angle)
+        -> Result<librecalc_numeric::Expr, librecalc_numeric::Error>,
+    fn(&str, librecalc_numeric::Angle) -> Option<f64>,
+    fn(&mut [f64]),
+    fn(f64, usize) -> String,
+    fn(f64) -> String,
+    fn(f64, usize) -> String,
+    fn(f64, usize) -> String,
+    fn(&str) -> Result<f64, core::num::ParseFloatError>,
+) = (
+    librecalc_numeric::Expr::eval,
+    librecalc_numeric::parse,
+    librecalc_numeric::value_of,
+    librecalc_numeric::sort_f64,
+    librecalc_numeric::format,
+    librecalc_numeric::format_g,
+    librecalc_numeric::format_fixed,
+    librecalc_numeric::format_exp,
+    librecalc_numeric::parse_float,
+);
+
 use core::alloc::{GlobalAlloc, Layout};
 use core::fmt::Write;
 use core::panic::PanicInfo;

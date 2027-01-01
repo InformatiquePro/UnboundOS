@@ -4,18 +4,26 @@
 
 pub use graphite_ui::*;
 
-struct NoAllocator;
+#[used]
+static KEEP_I18N: fn(
+    librecalc_i18n::Lang,
+    &str,
+) -> Option<&'static librecalc_i18n::Text> = librecalc_i18n::lookup;
 
-unsafe impl core::alloc::GlobalAlloc for NoAllocator {
-    unsafe fn alloc(&self, _: core::alloc::Layout) -> *mut u8 {
-        core::ptr::null_mut()
+struct AppHeap;
+
+unsafe impl core::alloc::GlobalAlloc for AppHeap {
+    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
+        unsafe { ((*librecalc_abi::app::APP_HEAP).alloc)(layout) }
     }
 
-    unsafe fn dealloc(&self, _: *mut u8, _: core::alloc::Layout) {}
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: core::alloc::Layout) {
+        unsafe { ((*librecalc_abi::app::APP_HEAP).dealloc)(pointer, layout) }
+    }
 }
 
 #[global_allocator]
-static ALLOCATOR: NoAllocator = NoAllocator;
+static ALLOCATOR: AppHeap = AppHeap;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {

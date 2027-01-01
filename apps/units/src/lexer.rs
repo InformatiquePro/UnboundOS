@@ -82,8 +82,7 @@ fn scan_number(expression: &str, position: &mut usize) -> Result<f64, EvalError>
             return Err(EvalError::InvalidNumber);
         }
     }
-    let value = expression[start..*position]
-        .parse()
+    let value = librecalc_numeric::parse_float(&expression[start..*position])
         .map_err(|_| EvalError::InvalidNumber)?;
     if f64::is_finite(value) {
         Ok(value)

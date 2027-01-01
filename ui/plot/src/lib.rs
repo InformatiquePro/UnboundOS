@@ -6,7 +6,7 @@ extern crate alloc;
 use alloc::{string::String, vec::Vec};
 use graphite_ui::{Command, Font, Shape, Theme, Ui, color::*, text_size};
 use librecalc_abi::{Key, Rect};
-use librecalc_numeric::Float;
+use librecalc_numeric::{format_exp, format_fixed};
 
 pub const CURVES: [u16; 6] = [
     ROSE_500,
@@ -202,7 +202,7 @@ pub fn tick_label(value: f64, step: f64) -> String {
     if libm::fabs(value) >= 1e7 || (value != 0.0 && libm::fabs(value) < 1e-4) {
         let digits = libm::floor(libm::log10(libm::fabs(value))) - place;
         let digits = digits.clamp(0.0, 12.0) as usize;
-        let text = alloc::format!("{:.digits$e}", Float(value));
+        let text = format_exp(value, digits);
         let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
         let digits = match digits.contains('.') {
             true => digits.trim_end_matches('0').trim_end_matches('.'),
@@ -210,7 +210,7 @@ pub fn tick_label(value: f64, step: f64) -> String {
         };
         return alloc::format!("{digits}E{power}");
     }
-    alloc::format!("{:.decimals$}", Float(value))
+    format_fixed(value, decimals)
 }
 
 /// The row of a curve where its domain ends, between a defined and an undefined x: a circle would

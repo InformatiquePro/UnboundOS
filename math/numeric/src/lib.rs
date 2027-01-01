@@ -13,8 +13,9 @@ pub mod special;
 
 pub use expr::{Angle, Error, Expr, Names, parse, value_of};
 pub use float::{Float, parse_float};
-pub use format::{Notation, format, round_decimals};
+pub use format::{Notation, format, format_exp, format_fixed, format_g, round_decimals};
 
+#[librecalc_shared::shared("librecalc_numeric_sort_f64")]
 pub fn sort_f64(values: &mut [f64]) {
     values.sort_by(f64::total_cmp);
 }

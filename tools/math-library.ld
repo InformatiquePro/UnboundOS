@@ -4,7 +4,11 @@ ENTRY(LIBRECALC_MATH_TABLE)
 
 SECTIONS
 {
-  .table 0x900C0000 : { KEEP(*(.librecalc_math_table)) }
+  .table 0x900C0000 : {
+    KEEP(*(.librecalc_math_table))
+    KEEP(*(.librecalc_prime_table))
+    KEEP(*(.librecalc_math_keep))
+  }
   .text : { *(.text .text.*) }
   .rodata : { *(.rodata .rodata.*) }
   .ARM.exidx : { *(.ARM.exidx .ARM.exidx.*) }

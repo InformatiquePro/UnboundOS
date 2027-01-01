@@ -537,6 +537,7 @@ version = "0.1.0"
 dependencies = [
  "graphite-ui",
  "librecalc-abi",
+ "librecalc-i18n",
 ]
 
 [[package]]
@@ -734,6 +735,7 @@ dependencies = [
  "libm",
  "librecalc-abi",
  "librecalc-math",
+ "librecalc-numeric",
 ]
 
 [[package]]
@@ -777,6 +779,7 @@ name = "librecalc-i18n"
 version = "0.1.0"
 dependencies = [
  "librecalc-abi",
+ "librecalc-shared",
  "serde_json",
 ]
 
@@ -817,6 +820,7 @@ dependencies = [
  "libm",
  "librecalc-abi",
  "librecalc-math",
+ "librecalc-numeric",
 ]
 
 [[package]]
@@ -930,6 +934,7 @@ dependencies = [
  "graphite-ui",
  "librecalc-abi",
  "librecalc-math",
+ "librecalc-numeric",
 ]
 
 [[package]]

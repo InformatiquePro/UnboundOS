@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::ffi::c_void;
 use graphite_ui::color::{BLACK, NEUTRAL_200, NEUTRAL_700, WHITE};
 use graphite_ui::{Command, Font, Shape};
-use librecalc_numeric::Float;
+use librecalc_numeric::{format_exp, format_fixed};
 use librecalc_abi::{Key, Rect};
 
 const WIDTH: f32 = canvas::WIDTH as f32;
@@ -287,9 +287,9 @@ fn tick_label(value: f32, step: f32) -> String {
         let magnitude = |value| libm::floorf(libm::log10f(value));
         let digits = magnitude(libm::fabsf(value)) - magnitude(step);
         let digits = digits.clamp(0.0, 6.0) as usize;
-        format!("{:.digits$e}", Float(f64::from(value)))
+        format_exp(f64::from(value), digits)
     } else {
-        format!("{:.decimals$}", Float(f64::from(value)))
+        format_fixed(f64::from(value), decimals)
     }
 }
 

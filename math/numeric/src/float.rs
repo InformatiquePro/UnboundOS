@@ -16,6 +16,7 @@ impl fmt::LowerExp for Float {
     }
 }
 
+#[librecalc_shared::shared("librecalc_numeric_parse_float")]
 pub fn parse_float(text: &str) -> Result<f64, ParseFloatError> {
     text.parse()
 }

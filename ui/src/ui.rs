@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::{Command, Font, Icon, Shape, character, color::*, draw, text_size};
 use alloc::{string::String, vec::Vec};
+use librecalc_shared::shared;
 use librecalc_abi::{
     AppHeader, Error, Key, Lang, Rect, SCREEN_COPY, ThemeEffect, ThemePalette, ThemeScriptContext,
     ThemeScriptInfo, setting, theme_event, theme_primitive,
@@ -153,6 +154,7 @@ struct Motion {
 }
 
 impl Motion {
+    #[shared("graphite_ui_motion_shown", Motion)]
     fn shown(&self, now: u64) -> Rect {
         let left = 1.0 - ((now - self.start) as f32 / self.duration as f32).min(1.0);
         let left = left * left * left * left;
@@ -161,6 +163,7 @@ impl Motion {
         })
     }
 
+    #[shared("graphite_ui_motion_at", Motion)]
     fn at(
         &mut self,
         key: i32,
@@ -184,6 +187,7 @@ impl Motion {
         self.shown(now)
     }
 
+    #[shared("graphite_ui_motion_value", Motion)]
     fn value(&mut self, to: i16, now: u64, milliseconds: u64, animating: &mut bool) -> i16 {
         let rect = Rect {
             x: to,
@@ -192,6 +196,25 @@ impl Motion {
         self.at(to.into(), rect, now, milliseconds, animating).x
     }
 }
+
+#[cfg(feature = "shared-library")]
+#[used]
+#[unsafe(link_section = ".graphite_ui_keep")]
+static KEEP_SHARED_UI: (
+    fn(&Motion, u64) -> Rect,
+    fn(&mut Motion, i32, Rect, u64, u64, &mut bool) -> Rect,
+    fn(&mut Motion, i16, u64, u64, &mut bool) -> i16,
+    fn(&Ui, usize) -> Vec<usize>,
+    fn(&mut Ui, usize),
+    fn(&mut Ui, usize, Rect),
+) = (
+    Motion::shown,
+    Motion::at,
+    Motion::value,
+    Ui::children,
+    Ui::measure,
+    Ui::arrange,
+);
 
 fn zip(a: Rect, b: Rect, f: impl Fn(i16, i16) -> i16) -> Rect {
     Rect {
@@ -203,6 +226,11 @@ fn zip(a: Rect, b: Rect, f: impl Fn(i16, i16) -> i16) -> Rect {
 }
 
 pub fn run(mut app: impl FnMut(&mut Ui)) -> u32 {
+    run_loop(&mut app)
+}
+
+#[shared("graphite_ui_run_loop")]
+pub fn run_loop(app: &mut dyn FnMut(&mut Ui)) -> u32 {
     let mut ui = Ui {
         entrance: Some(320),
         ..Ui::default()
@@ -714,22 +742,27 @@ fn slide(commands: &[Command], from: i16, frame: &mut [u16]) {
 }
 
 impl Ui {
+    #[shared("graphite_ui_stay", Ui)]
     pub fn stay(&mut self) {
         self.keys &= !(1 << Key::Home as u8);
     }
 
+    #[shared("graphite_ui_repaint_all", Ui)]
     pub fn repaint_all(&mut self) {
         self.repaint_at = 0;
     }
 
+    #[shared("graphite_ui_column", Ui)]
     pub fn column(&mut self) -> Node<'_> {
         self.push(Kind::Column)
     }
 
+    #[shared("graphite_ui_row", Ui)]
     pub fn row(&mut self) -> Node<'_> {
         self.push(Kind::Row)
     }
 
+    #[shared("graphite_ui_grid", Ui)]
     pub fn grid(&mut self, columns: i16) -> Node<'_> {
         self.push(Kind::Grid(columns.max(1)))
     }
@@ -738,6 +771,7 @@ impl Ui {
         self.push(Kind::Text(text.into(), Font::Body))
     }
 
+    #[shared("graphite_ui_icon", Ui)]
     pub fn icon(&mut self, icon: Icon) -> Node<'_> {
         self.push(Kind::Icon(icon, 20))
     }
@@ -747,23 +781,28 @@ impl Ui {
     }
 
     /// One shape drawn in a `width` × `height` box and clipped to it.
+    #[shared("graphite_ui_shape", Ui)]
     pub fn shape(&mut self, width: i16, height: i16, shape: Shape) -> Node<'_> {
         self.push(Kind::Shape(shape)).width(width).height(height)
     }
 
     /// `shapes` drawn in a `width` × `height` box, from its top left corner and clipped to it.
+    #[shared("graphite_ui_shapes", Ui)]
     pub fn shapes(&mut self, width: i16, height: i16, shapes: Vec<Command>) -> Node<'_> {
         self.push(Kind::Shapes(shapes)).width(width).height(height)
     }
 
+    #[shared("graphite_ui_spacer", Ui)]
     pub fn spacer(&mut self) {
         self.column().grow(1);
     }
 
+    #[shared("graphite_ui_spinner", Ui)]
     pub fn spinner(&mut self) {
         self.push(Kind::Spinner);
     }
 
+    #[shared("graphite_ui_overlay", Ui)]
     pub fn overlay(&mut self, place: Align) -> Node<'_> {
         let mut node = self.column();
         node.element().overlay = Some(place);
@@ -771,23 +810,27 @@ impl Ui {
     }
 
     /// Creates a container at fixed coordinates relative to its parent.
+    #[shared("graphite_ui_place", Ui)]
     pub fn place(&mut self, rect: Rect) -> Node<'_> {
         let mut node = self.column();
         node.element().position = Some(rect);
         node
     }
 
+    #[shared("graphite_ui_pressed", Ui)]
     pub fn pressed(&self, key: Key) -> bool {
         key.is_pressed(self.keys) && (self.layer > 0 || self.behind.is_none())
     }
 
     /// True while `key` is down, or for SHIFT and ALPHA (`ShiftOn`, `AlphaOn`, `AlphaLock`),
     /// while they apply to the next press. `pressed` is only true for the frame of a press.
+    #[shared("graphite_ui_held", Ui)]
     pub fn held(&self, key: Key) -> bool {
         key.is_pressed(self.held)
     }
 
     /// True in the frame where HOME is pressed, allowing apps to persist their state before exit.
+    #[shared("graphite_ui_leaving", Ui)]
     pub fn leaving(&self) -> bool {
         Key::Home.is_pressed(self.keys)
     }
@@ -795,8 +838,10 @@ impl Ui {
     /// Compatibility hook for apps inserting a toolbox token into a structured field. The
     /// UnboundOS text editor consumes the next key directly; keeping this hook harmless preserves
     /// the app ABI without adding a second editor state machine.
+    #[shared("graphite_ui_insert", Ui)]
     pub fn insert(&mut self, _text: &str) {}
 
+    #[shared("graphite_ui_take", Ui)]
     pub fn take(&mut self, key: Key) -> bool {
         let pressed = self.pressed(key);
         if pressed {
@@ -805,6 +850,7 @@ impl Ui {
         pressed
     }
 
+    #[shared("graphite_ui_typed", Ui)]
     pub fn typed(&mut self) -> Option<char> {
         let shift = Key::ShiftOn.is_pressed(self.held);
         let alpha = Key::AlphaOn.is_pressed(self.held) || Key::AlphaLock.is_pressed(self.held);
@@ -816,6 +862,7 @@ impl Ui {
         Some(typed)
     }
 
+    #[shared("graphite_ui_animate", Ui)]
     pub fn animate(&mut self, to: i16, milliseconds: u64) -> i16 {
         if self.motions.len() <= self.motion {
             self.motions.push(Motion {
@@ -828,12 +875,14 @@ impl Ui {
     }
 
     /// Requests a redraw after the given delay, without blocking input.
+    #[shared("graphite_ui_repaint_after", Ui)]
     pub fn repaint_after(&mut self, milliseconds: u64) {
         self.repaint_at = self
             .repaint_at
             .min(self.now.saturating_add(milliseconds.saturating_mul(1_000)));
     }
 
+    #[shared("graphite_ui_set_focus", Ui)]
     pub fn set_focus(&mut self, focus: usize) {
         (self.focus, self.motion) = (focus, 0);
         self.scrolls.clear();
@@ -841,15 +890,18 @@ impl Ui {
     }
 
     /// Slides forward to a screen, or back to the previous one.
+    #[shared("graphite_ui_transition", Ui)]
     pub fn transition(&mut self, forward: bool) {
         self.set_focus(0);
         self.entrance = Some(if forward { 320 } else { -320 });
     }
 
+    #[shared("graphite_ui_exit", Ui)]
     pub fn exit(&mut self, code: u32) {
         self.exit = Some(code);
     }
 
+    #[shared("graphite_ui_launch", Ui)]
     pub fn launch(&mut self, app: u32) -> Result<u32, Error> {
         let result = librecalc_abi::launch(app);
         if matches!(result, Ok(_) | Err(Error::EFAULT | Error::EINTR)) {
@@ -859,6 +911,7 @@ impl Ui {
         result
     }
 
+    #[shared("graphite_ui_push", Ui)]
     fn push(&mut self, kind: Kind) -> Node<'_> {
         let index = self.elements.len();
         self.elements.push(Element {
@@ -881,56 +934,67 @@ impl Node<'_> {
         &mut self.ui.elements[self.index]
     }
 
+    #[shared("graphite_ui_node_gap", Node)]
     pub fn gap(mut self, gap: i16) -> Self {
         self.element().gap = gap;
         self
     }
 
+    #[shared("graphite_ui_node_padding", Node)]
     pub fn padding(mut self, x: i16, y: i16) -> Self {
         self.element().padding = (x, y);
         self
     }
 
+    #[shared("graphite_ui_node_align", Node)]
     pub fn align(mut self, align: Align) -> Self {
         self.element().align = align;
         self
     }
 
+    #[shared("graphite_ui_node_grow", Node)]
     pub fn grow(mut self, share: i16) -> Self {
         self.element().grow = share;
         self
     }
 
+    #[shared("graphite_ui_node_width", Node)]
     pub fn width(mut self, width: i16) -> Self {
         self.element().min.0 = width;
         self
     }
 
+    #[shared("graphite_ui_node_height", Node)]
     pub fn height(mut self, height: i16) -> Self {
         self.element().min.1 = height;
         self
     }
 
+    #[shared("graphite_ui_node_scroll", Node)]
     pub fn scroll(mut self) -> Self {
         self.element().scroll = true;
         self
     }
 
+    #[shared("graphite_ui_node_background", Node)]
     pub fn background(mut self, color: u16) -> Self {
         self.element().background = Some(color);
         self
     }
 
+    #[shared("graphite_ui_node_radius", Node)]
     pub fn radius(mut self, radius: u16) -> Self {
         self.element().radius = radius;
         self
     }
 
+    #[shared("graphite_ui_node_color", Node)]
     pub fn color(mut self, color: u16) -> Self {
         self.element().color = color;
         self
     }
 
+    #[shared("graphite_ui_node_font", Node)]
     pub fn font(mut self, font: Font) -> Self {
         if let Kind::Text(_, current) = &mut self.element().kind {
             *current = font;
@@ -938,6 +1002,7 @@ impl Node<'_> {
         self
     }
 
+    #[shared("graphite_ui_node_size", Node)]
     pub fn size(mut self, size: i16) -> Self {
         if let Kind::Icon(_, current) = &mut self.element().kind {
             *current = size;
@@ -946,6 +1011,7 @@ impl Node<'_> {
         self
     }
 
+    #[shared("graphite_ui_node_focusable", Node)]
     pub fn focusable(mut self) -> Self {
         let place = self.ui.focusables;
         self.ui.focusables += 1;
@@ -955,6 +1021,7 @@ impl Node<'_> {
         self
     }
 
+    #[shared("graphite_ui_node_focus_highlight", Node)]
     pub fn focus_highlight(mut self, enabled: bool) -> Self {
         self.element().suppress_highlight = !enabled;
         self
@@ -993,6 +1060,7 @@ fn turn(rect: Rect, column: bool) -> Rect {
 }
 
 impl Ui {
+    #[shared("graphite_ui_children", Ui)]
     fn children(&self, index: usize) -> Vec<usize> {
         let inside = |child: usize| (child < self.elements[index].end).then_some(child);
         core::iter::successors(inside(index + 1), |&child| inside(self.elements[child].end))
@@ -1000,6 +1068,7 @@ impl Ui {
             .collect()
     }
 
+    #[shared("graphite_ui_measure", Ui)]
     fn measure(&mut self, index: usize) {
         let all_children = self.children(index);
         all_children.iter().for_each(|&child| self.measure(child));
@@ -1068,6 +1137,7 @@ impl Ui {
         };
     }
 
+    #[shared("graphite_ui_arrange", Ui)]
     fn arrange(&mut self, index: usize, rect: Rect) {
         let all_children = self.children(index);
         let clip = self.clip;

@@ -10,3 +10,4 @@ crate-type = ["staticlib"]
 librecalc-math = { path = ".." }
 librecalc-abi = { path = "../../kernel/abi" }
 libm = "0.2"
+librecalc-numeric = { workspace = true, features = ["shared-library"] }

@@ -15014,6 +15014,9 @@ factor_bignum(uint32_t *N, struct atom *M)
 
 #define NPRIME 4792
 
+#ifdef LIBRECALC_SHARED_PRIMETAB
+extern const int primetab[NPRIME];
+#else
 const int primetab[NPRIME] = {
 2,3,5,7,11,13,17,19,
 23,29,31,37,41,43,47,53,
@@ -15614,7 +15617,8 @@ const int primetab[NPRIME] = {
 46093,46099,46103,46133,46141,46147,46153,46171,
 46181,46183,46187,46199,46219,46229,46237,46261,
 46271,46273,46279,46301,46307,46309,46327,46337,
-};
+	};
+#endif
 
 // the next prime after 46337 is 46349
 

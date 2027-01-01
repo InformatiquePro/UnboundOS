@@ -6,7 +6,7 @@ ENTRY(GRAPHITE_UI_TABLE)
 
 SECTIONS
 {
-  .table 0x90080000 : { KEEP(*(.graphite_ui_table)) }
+  .table 0x90080000 : { KEEP(*(.graphite_ui_table)) KEEP(*(.graphite_ui_keep)) }
   .text : { *(.text .text.*) }
   .rodata : { *(.rodata .rodata.*) }
   .ARM.exidx : { *(.ARM.exidx .ARM.exidx.*) }

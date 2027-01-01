@@ -10,6 +10,7 @@ shared-library = []
 
 [dependencies]
 librecalc-abi.workspace = true
+librecalc-shared.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

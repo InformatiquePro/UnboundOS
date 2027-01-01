@@ -14,6 +14,28 @@ CARGO_FIRMWARE := cargo build --profile $(FIRMWARE_PROFILE)
 # their RAM-resident code grows and real-device transfers can stall before the final ACK.
 KERNEL_TARGET := target/thumbv7em-none-eabihf/release
 CARGO_KERNEL := cargo build --release
+UI_SHARED_SYMBOLS := \
+	-u graphite_ui_stay -u graphite_ui_repaint_all -u graphite_ui_column -u graphite_ui_row \
+	-u graphite_ui_grid -u graphite_ui_icon \
+	-u graphite_ui_shape -u graphite_ui_shapes -u graphite_ui_spacer -u graphite_ui_spinner \
+	-u graphite_ui_overlay -u graphite_ui_place -u graphite_ui_pressed -u graphite_ui_held \
+	-u graphite_ui_leaving -u graphite_ui_insert -u graphite_ui_take -u graphite_ui_typed \
+	-u graphite_ui_animate -u graphite_ui_repaint_after -u graphite_ui_set_focus \
+	-u graphite_ui_transition -u graphite_ui_exit -u graphite_ui_launch -u graphite_ui_push \
+	-u graphite_ui_node_gap -u graphite_ui_node_padding -u graphite_ui_node_align \
+	-u graphite_ui_node_grow -u graphite_ui_node_width -u graphite_ui_node_height \
+	-u graphite_ui_node_scroll -u graphite_ui_node_background -u graphite_ui_node_radius \
+	-u graphite_ui_node_color -u graphite_ui_node_font -u graphite_ui_node_size \
+	-u graphite_ui_node_focusable -u graphite_ui_node_focus_highlight \
+	-u graphite_ui_run_loop \
+	-u graphite_ui_wrap -u graphite_ui_fit -u graphite_ui_tabs -u graphite_ui_math_field \
+	-u graphite_ui_status_bar -u graphite_ui_hints -u graphite_ui_button \
+	-u graphite_ui_list_row -u graphite_ui_toggle -u graphite_ui_slider \
+	-u graphite_ui_progress -u graphite_ui_divider -u graphite_ui_text_field \
+	-u graphite_ui_dialog -u graphite_ui_menu
+NUMERIC_SHARED_SYMBOLS := -u librecalc_numeric_format -u librecalc_numeric_format_g \
+	-u librecalc_numeric_format_fixed -u librecalc_numeric_format_exp \
+	-u librecalc_numeric_parse_float
 
 BOOTLOADER_BIN := $(BUILD)/librecalc-bootloader.bin
 KERNEL_BIN := $(BUILD)/librecalc-kernel.bin
@@ -61,10 +83,10 @@ bootloader: | $(BUILD)
 
 kernel: | $(BUILD)
 	$(CARGO_FIRMWARE) --package graphite-ui-library
-	$(LLD) -T tools/library.ld --gc-sections --icf=all $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
+	$(LLD) -T tools/library.ld $(UI_SHARED_SYMBOLS) --gc-sections --icf=all $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
 	$(OBJCOPY) -O binary $(BUILD)/graphite-ui.elf $(LIBRARY_BIN)
 	$(CARGO_FIRMWARE) --package librecalc-math-library
-	$(LLD) -T tools/math-library.ld --gc-sections --icf=all $(FIRMWARE_TARGET)/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
+	$(LLD) -T tools/math-library.ld $(NUMERIC_SHARED_SYMBOLS) --gc-sections --icf=all $(FIRMWARE_TARGET)/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-math.elf $(MATH_LIBRARY_BIN)
 	$(CARGO_FIRMWARE) $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash) $(if $(filter dev,$(MAKECMDGOALS)),--features librecalc-settings/dev)
 	: > $(APPS_BIN)
@@ -72,7 +94,7 @@ kernel: | $(BUILD)
 		truncate -s %4096 $(APPS_BIN) && \
 		address=$$((0x90100000 + $$(stat -c %s $(APPS_BIN)))) && \
 		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap $(FIRMWARE_TARGET)/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
-		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --gc-sections --icf=all $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
+		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --just-symbols=$(BUILD)/graphite-ui.elf --just-symbols=$(BUILD)/librecalc-math.elf --gc-sections --icf=all $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
 		$(OBJCOPY) -O binary $(BUILD)/$$app.elf $(BUILD)/$$app.bin && \
 		cat $(BUILD)/$$app.bin >> $(APPS_BIN) || exit 1; \
 	done

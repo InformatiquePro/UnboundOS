@@ -23,20 +23,19 @@ pub enum State {
     Gas = 2,
 }
 
-pub const fn pack<const N: usize>(s: &str) -> [u8; N] {
-    let mut out = [0u8; N];
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() && i < N {
-        out[i] = bytes[i];
-        i += 1;
-    }
-    out
+pub const fn pack(s: &'static str) -> &'static str {
+    s
 }
 
-pub fn unpack(buf: &[u8]) -> &str {
-    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    core::str::from_utf8(&buf[..len]).unwrap_or("")
+pub const fn label(s: &str) -> [u8; 4] {
+    let bytes = s.as_bytes();
+    let mut out = [0; 4];
+    let mut index = 0;
+    while index < bytes.len() && index < out.len() {
+        out[index] = bytes[index];
+        index += 1;
+    }
+    out
 }
 
 #[derive(Clone, Copy)]
@@ -46,17 +45,17 @@ pub struct Element {
     pub col: u8,
     pub family: Family,
     pub a: u16,
-    pub symbol: [u8; 4],
-    pub molar_mass: [u8; 10],
-    pub config: [u8; 32],
-    pub electronegativity: [u8; 6],
-    pub radius: [u8; 10],
+    pub symbol: &'static str,
+    pub molar_mass: &'static str,
+    pub config: &'static str,
+    pub electronegativity: &'static str,
+    pub radius: &'static str,
     pub state: State,
-    pub t_fus: [u8; 14],
-    pub t_ebu: [u8; 14],
-    pub density: [u8; 12],
-    pub e_ea: [u8; 10],
-    pub e_i: [u8; 16],
+    pub t_fus: &'static str,
+    pub t_ebu: &'static str,
+    pub density: &'static str,
+    pub e_ea: &'static str,
+    pub e_i: &'static str,
 }
 
 pub const ELEMENTS: [Element; 118] = [

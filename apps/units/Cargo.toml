@@ -14,3 +14,4 @@ bench = false
 graphite-ui.workspace = true
 librecalc-abi.workspace = true
 librecalc-math = { path = "../../math" }
+librecalc-numeric.workspace = true

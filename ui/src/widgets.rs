@@ -3,6 +3,7 @@
 use crate::{Align, Font, Icon, Response, Theme, Ui};
 use alloc::{string::String, vec, vec::Vec};
 use librecalc_abi::Key;
+use librecalc_shared::shared;
 
 pub struct Change<T>(pub Option<T>);
 
@@ -12,6 +13,7 @@ pub struct Tabs {
     pub active: bool,
 }
 
+#[shared("graphite_ui_wrap")]
 pub fn wrap(text: &str, font: Font, width: i16) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split(' ') {
@@ -29,6 +31,7 @@ pub fn wrap(text: &str, font: Font, width: i16) -> Vec<String> {
     lines
 }
 
+#[shared("graphite_ui_fit")]
 pub fn fit(text: &str, font: Font, width: i16) -> String {
     let mut text = String::from(text);
     while crate::text_size(&text, font).width > width && text.pop().is_some() {}
@@ -50,6 +53,7 @@ impl Response {
 }
 
 impl Ui {
+    #[shared("graphite_ui_tabs", Ui)]
     pub fn tabs(&mut self, labels: &[&str], tabs: &mut Tabs) -> Change<usize> {
         if labels.is_empty() {
             return Change(None);
@@ -71,10 +75,12 @@ impl Ui {
 
     /// A compatibility field for imported apps. UnboundOS's editor is text based, so it uses the
     /// same keyboard path while retaining the richer app layout and labels.
+    #[shared("graphite_ui_math_field", Ui)]
     pub fn math_field(&mut self, _label: &str, placeholder: &str, value: &str) -> Change<String> {
         self.text_field(placeholder, value)
     }
 
+    #[shared("graphite_ui_status_bar", Ui)]
     pub fn status_bar(&mut self, title: &str) {
         let raw_time = librecalc_abi::get_time().unwrap_or(0);
         let hours = (raw_time >> 16) & 0xFF;
@@ -118,6 +124,7 @@ impl Ui {
             });
     }
 
+    #[shared("graphite_ui_hints", Ui)]
     pub fn hints(&mut self, hints: &[(&str, &str)]) {
         let Theme {
             track, secondary, ..
@@ -140,6 +147,7 @@ impl Ui {
             });
     }
 
+    #[shared("graphite_ui_button", Ui)]
     pub fn button(&mut self, label: &str) -> Response {
         self.item(|ui| {
             ui.spacer();
@@ -148,6 +156,7 @@ impl Ui {
         })
     }
 
+    #[shared("graphite_ui_list_row", Ui)]
     pub fn list_row(&mut self, icon: Icon, label: &str, value: &str) -> Response {
         let secondary = self.theme.secondary;
         self.item(|ui| {
@@ -159,6 +168,7 @@ impl Ui {
         })
     }
 
+    #[shared("graphite_ui_toggle", Ui)]
     pub fn toggle(&mut self, label: &str, on: bool) -> Change<bool> {
         let Theme { track, accent, .. } = self.theme;
         let response = self.item(|ui| {
@@ -184,6 +194,7 @@ impl Ui {
         Change(response.clicked.then_some(!on))
     }
 
+    #[shared("graphite_ui_slider", Ui)]
     pub fn slider(&mut self, label: &str, value: i16, max: i16) -> Change<i16> {
         let Theme { track, accent, .. } = self.theme;
         let response = self.item(|ui| {
@@ -213,6 +224,7 @@ impl Ui {
         Change((next != value).then_some(next))
     }
 
+    #[shared("graphite_ui_progress", Ui)]
     pub fn progress(&mut self, value: i16, max: i16) {
         let Theme { track, accent, .. } = self.theme;
         self.row().height(6).radius(3).background(track).show(|ui| {
@@ -221,11 +233,13 @@ impl Ui {
         });
     }
 
+    #[shared("graphite_ui_divider", Ui)]
     pub fn divider(&mut self) {
         let track = self.theme.track;
         self.column().height(1).background(track);
     }
 
+    #[shared("graphite_ui_text_field", Ui)]
     pub fn text_field(&mut self, placeholder: &str, value: &str) -> Change<String> {
         let Theme {
             secondary, accent, ..
@@ -253,6 +267,7 @@ impl Ui {
         Change(Some(next))
     }
 
+    #[shared("graphite_ui_dialog", Ui)]
     pub fn dialog(&mut self, title: &str, message: &str, buttons: &[&str]) -> Change<usize> {
         let (secondary, mut picked) = (self.theme.secondary, None);
         let back = self.panel(Align::Center, |ui| {
@@ -267,6 +282,7 @@ impl Ui {
         Change(picked.or(back.then_some(0)))
     }
 
+    #[shared("graphite_ui_menu", Ui)]
     pub fn menu(&mut self, title: &str, items: &[&str]) -> Change<Option<usize>> {
         let (secondary, mut picked) = (self.theme.secondary, None);
         let back = self.panel(Align::End, |ui| {

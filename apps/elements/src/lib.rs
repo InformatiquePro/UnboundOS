@@ -6,7 +6,7 @@ mod data;
 mod strings;
 
 use core::fmt::{self, Write};
-use data::{ELEMENTS, Element, Family, unpack};
+use data::{ELEMENTS, Element, Family, label};
 use graphite_ui::{Align, CellGrid, Font, GridCell, Icon, Shape, Ui, color::*};
 use librecalc_abi::Key;
 
@@ -90,7 +90,7 @@ const fn table_cells() -> [GridCell; ELEMENTS.len() + 2] {
             column: element.col,
             background: family_color(element.family),
             text: WHITE,
-            label: element.symbol,
+            label: label(element.symbol),
             filled: true,
         };
         index += 1;
@@ -226,8 +226,8 @@ fn render_table(ui: &mut Ui, state: &mut State) {
         "Z={} {} ({}) - {} g/mol",
         el.z,
         s.name(el),
-        unpack(&el.symbol),
-        unpack(&el.molar_mass)
+        el.symbol,
+        el.molar_mass
     );
     ui.status_bar(header.as_str());
 
@@ -278,7 +278,7 @@ fn render_details(ui: &mut Ui, el: &Element) {
         title,
         "{} ({}) - Z={}",
         s.name(el),
-        unpack(&el.symbol),
+        el.symbol,
         el.z
     );
     ui.status_bar(title.as_str());
@@ -300,26 +300,26 @@ fn render_details(ui: &mut Ui, el: &Element) {
             info_row(ui, s.mass_number, buf.as_str());
 
             buf.len = 0;
-            let _ = write!(buf, "{} g.mol⁻¹", unpack(&el.molar_mass));
+            let _ = write!(buf, "{} g.mol⁻¹", el.molar_mass);
             info_row(ui, s.molar_mass, buf.as_str());
 
-            info_row(ui, s.configuration, unpack(&el.config));
-            info_row(ui, s.electronegativity, unpack(&el.electronegativity));
+            info_row(ui, s.configuration, el.config);
+            info_row(ui, s.electronegativity, el.electronegativity);
             info_row(ui, s.family, s.family(el.family));
-            info_row(ui, s.radius, unpack(&el.radius));
+            info_row(ui, s.radius, el.radius);
             info_row(ui, s.state, s.state(el.state));
-            info_row(ui, s.melting, unpack(&el.t_fus));
-            info_row(ui, s.boiling, unpack(&el.t_ebu));
+            info_row(ui, s.melting, el.t_fus);
+            info_row(ui, s.boiling, el.t_ebu);
 
             buf.len = 0;
-            let _ = write!(buf, "{} g.cm⁻³", unpack(&el.density));
+            let _ = write!(buf, "{} g.cm⁻³", el.density);
             info_row(ui, s.density, buf.as_str());
 
             buf.len = 0;
-            let _ = write!(buf, "{} J.mol⁻¹", unpack(&el.e_ea));
+            let _ = write!(buf, "{} J.mol⁻¹", el.e_ea);
             info_row(ui, s.electron_affinity, buf.as_str());
 
-            info_row(ui, s.ionisation, unpack(&el.e_i));
+            info_row(ui, s.ionisation, el.e_i);
 
             ui.divider();
             ui.column().padding(4, 4).show(|ui| {

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use crate::Float;
 use alloc::{format, string::String};
+use librecalc_shared::shared;
 
 /// `value` with at most `digits` significant digits (1 to 15), without trailing zeros: `0.25`,
 /// `-1234`, `1.5E-7`, `3E12`. Scientific notation below 1E-4 and from 10^digits on. `undef` for
 /// NaN, `∞` and `-∞` for infinities.
+#[shared("librecalc_numeric_format")]
 pub fn format(value: f64, digits: usize) -> String {
     let digits = digits.clamp(1, 15);
     if value.is_nan() {
@@ -30,6 +32,39 @@ pub fn format(value: f64, digits: usize) -> String {
     }
     let decimals = (digits as i32 - 1 - exponent).max(0) as usize;
     trim(&format!("{:.decimals$}", Float(value))).into()
+}
+
+#[shared("librecalc_numeric_format_g")]
+pub fn format_g(value: f64) -> String {
+    if value.is_nan() {
+        return "nan".into();
+    }
+    if value.is_infinite() {
+        return if value < 0.0 { "-inf".into() } else { "inf".into() };
+    }
+    let scientific = format!("{value:.5e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if (-4..6).contains(&exponent) {
+        trim(&format!("{value:.*}", (5 - exponent) as usize)).into()
+    } else {
+        format!(
+            "{}e{}{:02}",
+            trim(mantissa),
+            if exponent < 0 { '-' } else { '+' },
+            exponent.abs()
+        )
+    }
+}
+
+#[shared("librecalc_numeric_format_fixed")]
+pub fn format_fixed(value: f64, decimals: usize) -> String {
+    format!("{value:.decimals$}")
+}
+
+#[shared("librecalc_numeric_format_exp")]
+pub fn format_exp(value: f64, decimals: usize) -> String {
+    format!("{value:.decimals$e}")
 }
 
 /// How decimals are written, in the order of the setting.

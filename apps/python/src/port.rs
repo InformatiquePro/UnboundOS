@@ -7,7 +7,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
-use librecalc_numeric::{Float, parse_float};
+use librecalc_numeric::{format_exp, parse_float};
 use librecalc_abi::Key;
 
 unsafe extern "C" {
@@ -273,7 +273,7 @@ unsafe extern "C" fn lc_kd_draw_string(
 /// one is the units of `* 10^exponent`.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lc_python_shortest(value: f64, digits: *mut i32, exponent: *mut i32) -> u64 {
-    let text = format!("{:e}", Float(value));
+    let text = format_exp(value, 6);
     let (mantissa, power) = text.split_once('e').unwrap_or((&text, "0"));
     let mantissa = mantissa.replace('.', "");
     unsafe {
