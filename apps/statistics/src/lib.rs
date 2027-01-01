@@ -184,6 +184,9 @@ impl App {
 
     fn keys(&mut self, ui: &mut Ui) {
         if !self.tabs.active {
+            if ui.take(Key::Back) {
+                ui.exit(0);
+            }
             return;
         }
         let series = self.selected;
