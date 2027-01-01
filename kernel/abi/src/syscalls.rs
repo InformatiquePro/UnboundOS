@@ -11,7 +11,7 @@ macro_rules! syscall_definitions {
                 copy(env!("CARGO_PKG_VERSION"), buffer)
             }
             0x01 => fn abi_version(buffer: &mut [u8]) -> &str {
-                copy("1.4.1-Unbound", buffer)
+                copy("1.5-Unbound", buffer)
             }
             0x02 => fn reset() -> () {
                 n0120_hardware::reset()
@@ -217,6 +217,30 @@ macro_rules! syscall_definitions {
                 crate::settings::set(librecalc_abi::setting::TIME, (h << 16) | (m << 8) | s)?;
                 n0120_hardware::set_time(h, m, s);
                 Ok(())
+            }
+            /// Returns a value in external flash. The returned slice is invalidated by the next
+            /// store mutation, so callers should copy it before calling `store_set` or `store_del`.
+            0x80 => fn store_get(key: &[u8]) -> &'static [u8] {
+                crate::store::get(key)
+            }
+            0x81 => fn store_set(key: &[u8], value: &[u8]) -> () {
+                crate::store::set(key, value)
+            }
+            0x82 => fn store_del(key: &[u8]) -> () {
+                crate::store::del(key)
+            }
+            0x83 => fn store_keys(prefix: &[u8], index: u32) -> &'static [u8] {
+                crate::store::keys(prefix, index)
+            }
+            0x84 => fn clipboard_read(buffer: &mut [u8]) -> u32 {
+                let value = crate::store::get(b"clipboard").unwrap_or(&[]);
+                let length = value.len().min(buffer.len());
+                buffer[..length].copy_from_slice(&value[..length]);
+                Ok(length as u32)
+            }
+            0x85 => fn clipboard_write(value: &[u8]) -> () {
+                let value = &value[..value.len().min($crate::CLIPBOARD_SIZE)];
+                crate::store::set(b"clipboard", value)
             }
         }
     };
@@ -462,6 +486,16 @@ impl Ret for u64 {
 
     unsafe fn decode(raw: u64) -> Result<Self, Error> {
         Ok(raw)
+    }
+}
+
+impl Ret for &[u8] {
+    fn encode(self) -> u64 {
+        self.as_ptr() as u64 | (self.len() as u64) << 32
+    }
+
+    unsafe fn decode(raw: u64) -> Result<Self, Error> {
+        Ok(unsafe { core::slice::from_raw_parts(raw as u32 as *const u8, (raw >> 32) as usize) })
     }
 }
 

@@ -7,7 +7,7 @@ loader.  It follows the same observable phases as ``storage.rs``,
     record -> section layout -> relocation image -> process allocation ->
     MPU page visibility -> .data/.bss preparation -> Thumb entry.
 
-The model is useful for the hardware fault reported at PC 0x90210972: that
+The model is useful for the hardware fault reported at PC 0x90340972: that
 instruction is the first ``.bss`` store in paper.nwa.  A fixture is only
 considered launchable when the exact destination of that store is both in the
 reserved NWA allocation and visible through the page map.
@@ -29,7 +29,7 @@ AXI_BASE = 0x2400_0000
 RAM_BASE = 0x2402_7000
 RAM_END = 0x2405_0000
 SHIM_DATA = RAM_END - 0x500
-NWA_START = 0x9021_0000
+NWA_START = 0x9034_0000
 EXTERNAL_START = 0x9000_0000
 EXTERNAL_END = 0x9080_0000
 PAYLOAD_OFFSET = 0x100
@@ -201,7 +201,7 @@ class LaunchReplay:
         text_index = names.index(b".text.eadk_main")
         text = self.sections[text_index]
         pc = self.payload_address + text[4] + 0xA
-        if pc != 0x90210972:
+        if pc != 0x90340972:
             raise AssertionError(f"paper startup PC moved: {pc:#x}")
         target = struct.unpack_from("<I", self.image, text[4] + 0xFC)[0]
         if not self.memory.owns(self.owner, target, 4):
@@ -302,7 +302,7 @@ class NwaLaunchPathTests(unittest.TestCase):
         replay.reserve_process_and_runtime()
         replay.prepare_runtime()
         pc, target = replay.paper_first_store()
-        self.assertEqual(pc, 0x90210972)
+        self.assertEqual(pc, 0x90340972)
         self.assertEqual(target, 0x2402_81A0)
         self.assertEqual(target & (PAGE - 1), 0x1A0)
 

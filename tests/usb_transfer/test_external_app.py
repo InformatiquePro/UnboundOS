@@ -14,7 +14,7 @@ import unittest
 ROOT = Path(__file__).parents[2]
 DEFAULT_EMULATOR = ROOT.parent / "N0120-Emulator/target/dist/numworks-linux-x86_64"
 EXTERNAL_BASE = 0x9000_0000
-USER_APP = 0x9020_0000
+USER_APP = 0x9079_0000
 
 
 def external_image(dfuse: bytes, user_app: bytes) -> bytes:

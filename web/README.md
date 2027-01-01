@@ -12,8 +12,10 @@ Supporte l'anglais et le français, langue définis dans le fichier `locales.jso
 - **App** : binaire compilé par UnboundOS (`.bin`), exactement 64 KiB, avec
   `LCAP` et le schema `2` au début du fichier. L’adresse doit être un secteur
   d’app aligné sur 64 KiB.
-- **Script** : fichier `.py` envoyé comme contenu brut. Le firmware répond
-  encore « non supporté » tant que Python n’est pas intégré.
+- **Script** : fichier `.py` UTF-8. Le nom (ASCII, 1 à 40 caractères, avec lettres,
+  chiffres, tirets ou underscores, sans chiffre initial) et le
+  contenu (32 Kio maximum) sont enregistrés dans le stockage persistant de
+  l’application Python.
 - **Application NWA** : fichier `.nwa` ELF32 ARM relocatable produit par
   `nwlink`. Le kernel vérifie les sections, les relocations et les symboles
   EADK, puis l’installe dans le stockage NWA. Les applications sont ensuite
@@ -25,9 +27,10 @@ Supporte l'anglais et le français, langue définis dans le fichier `locales.jso
   puis n’autorise `SEND_THEME` que pour cette adresse et cette taille. Une
   réponse « espace insuffisant » arrête le transfert avant toute écriture.
 
-Les NWA et les thèmes partagent dynamiquement la zone située après le slot
-d’app utilisateur, autour de `0x90210000` : aucun espace fixe n’est réservé aux
-thèmes. Le secteur des réglages (`0x903F0000`) est sauté. Un bundle incomplet ou
+Les NWA et les thèmes partagent dynamiquement la zone située après les apps
+intégrées, de `0x90340000` à `0x90780000`. Aucun espace fixe n’est réservé aux
+thèmes. Le secteur des réglages (`0x90780000`) est séparé du slot utilisateur
+(`0x90790000`). Un bundle incomplet ou
 dont la somme de contrôle est invalide n’occupe pas d’emplacement. L’adresse
 `0x08…` et le bootloader restent totalement hors du protocole USB de cette
 page.

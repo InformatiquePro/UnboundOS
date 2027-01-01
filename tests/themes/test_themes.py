@@ -80,8 +80,8 @@ class ThemeBuilderTests(unittest.TestCase):
         parsed = validate_bundle(V3_BUNDLE.read_bytes())
         self.assertEqual(parsed["name"], "Cupertino Deck")
         self.assertEqual(parsed["version"], 3)
-        self.assertEqual(parsed["icons"], 11)
-        self.assertEqual(parsed["launcher_items"], 11)
+        self.assertEqual(parsed["icons"], 15)
+        self.assertEqual(parsed["launcher_items"], 15)
         self.assertEqual(parsed["scripts"], 3)
 
     def test_v3_demo_focused_labels_meet_contrast(self) -> None:
@@ -339,7 +339,7 @@ class ThemeFormatTests(unittest.TestCase):
         bundle = V3_BUNDLE.read_bytes()
         launcher_offset = struct.unpack_from("<I", bundle, 112)[0]
         first_item = launcher_offset + 32
-        self.assertEqual(struct.unpack_from("<hhhh", bundle, first_item + 8), (10, 10, 145, 72))
+        self.assertEqual(struct.unpack_from("<hhhh", bundle, first_item + 8), (10, 10, 145, 58))
         for field, value in (("height", 0x7FFF), ("neighbor", 64)):
             with self.subTest(field=field):
                 data = bytearray(bundle)
@@ -365,12 +365,12 @@ class DynamicStorageTests(unittest.TestCase):
         storage.delete(first, "nwa")
         self.assertEqual(storage.reserve(0x8000), first)
 
-    def test_allocator_skips_settings_sector_and_uses_space_after_it(self) -> None:
+    def test_allocator_stops_before_settings_sector(self) -> None:
         storage = DynamicStorage()
-        before_settings = SETTINGS - 0x90210000
+        before_settings = SETTINGS - 0x90340000
         address = storage.reserve(before_settings)
         storage.install(address, before_settings, "nwa")
-        self.assertEqual(storage.reserve(SECTOR), SETTINGS + SECTOR)
+        self.assertIsNone(storage.reserve(SECTOR))
 
     def test_init_locks_exact_address_and_length(self) -> None:
         protocol = ThemeProtocol(DynamicStorage())
@@ -418,7 +418,7 @@ class DynamicStorageTests(unittest.TestCase):
         bundle = TOKYO_BUNDLE.read_bytes()
         for command, block_size in ((0x18, MAX_PACKET), (0x19, TRANSFER_BLOCK)):
             with self.subTest(command=command):
-                blocks = host_packets(command, 0x9021_0000, bundle, block_size)
+                blocks = host_packets(command, START, bundle, block_size)
                 self.assertEqual(blocks[0].data[0], command)
                 self.assertTrue(all(len(block.data) <= block_size for block in blocks))
                 self.assertTrue(

@@ -1,7 +1,6 @@
 # NWA driver
 
-Ce dossier contient le chargeur des applications NWA pour UnboundOS. Il ne
-modifie pas le bootloader et ne fournit aucun accès à la zone `0x08`.
+Ce dossier contient le chargeur des applications NWA pour UnboundOS. Il ne fournit aucun accès à la zone `0x08`.
 
 ## Organisation
 

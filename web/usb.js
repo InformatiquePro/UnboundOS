@@ -1,5 +1,5 @@
 const USB = Object.freeze({ vendorId: 0x0483, productId: 0xa292, get: [1, 2, 3, 4], transferBlock: 5, app: 0x10, script: 0x11, nwa: 0x12, nwaPlace: 0x13, files: 0x14, appFast: 0x15, filesFast: 0x16, initTheme: 0x17, theme: 0x18, themeFast: 0x19 });
-const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée", 16: "NWA · stockage occupé ou insuffisant", 17: "NWA · ELF ou relocation invalide", 18: "NWA · symbole non supporté", 19: "NWA · mémoire RAM insuffisante", 20: "NWA · écriture Flash échouée", 21: "NWA · débordement d’adresse", 22: "NWA · emplacement réservé", 23: "Thème · emplacement réservé", 24: "Thème · espace insuffisant", 25: "Thème · bundle invalide" });
+const STATUS = Object.freeze({ 0: "Terminé", 1: "Paquet invalide", 2: "Adresse refusée", 3: "Commande non supportée", 4: "Écriture impossible", 5: "Paquet reçu", 6: "Effacement · adresse invalide", 7: "Effacement · contrôleur OSPI occupé", 8: "Effacement · transfert OSPI en erreur", 9: "Effacement · Flash encore occupée", 10: "Effacement · commande Flash refusée", 11: "Programmation · adresse invalide", 12: "Programmation · contrôleur OSPI occupé", 13: "Programmation · transfert OSPI en erreur", 14: "Programmation · Flash encore occupée", 15: "Programmation · commande Flash refusée", 16: "NWA · stockage occupé ou insuffisant", 17: "NWA · ELF ou relocation invalide", 18: "NWA · symbole non supporté", 19: "NWA · mémoire RAM insuffisante", 20: "NWA · écriture Flash échouée", 21: "NWA · débordement d’adresse", 22: "NWA · emplacement réservé", 23: "Thème · emplacement réservé", 24: "Thème · espace insuffisant", 25: "Thème · bundle invalide", 26: "Script · nom ou contenu invalide", 27: "Script · espace de stockage insuffisant" });
 const $ = (id) => document.getElementById(id);
 let device = null;
 let endpoints = null;
@@ -148,19 +148,24 @@ function confirmWrite(label) { return window.confirm(`${label}\n\nL’écriture 
 async function sendApp() {
   const file = selectedFile("app-file"); const address = parseAddress($("app-address").value); if (!file || address === null) throw new Error("Choisissez un fichier et une adresse valides.");
   const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); if (data.byteLength !== 0x10000 || new TextDecoder().decode(bytes.slice(0, 4)) !== "LCAP" || new DataView(data).getUint32(4, true) !== 2) throw new Error("L’app doit être un secteur de 64 KiB avec un en-tête LCAP schema 2.");
-  if (!validateRange(address, data.byteLength, 0x90200000, 0x90210000)) throw new Error("L’app doit être envoyée à l’emplacement utilisateur réservé 0x90200000; l’adresse de home est protégée.");
+  if (!validateRange(address, data.byteLength, 0x90790000, 0x907a0000)) throw new Error("L’app doit être envoyée à l’emplacement utilisateur réservé 0x90790000; l’adresse de home est protégée.");
   if (confirmWrite("Envoyer cette app ?")) await sendPayload(USB.app, address, data, "App");
 }
 
 async function sendScript() {
   const file = selectedFile("script-file"); if (!file) throw new Error("Choisissez un fichier .py.");
-  const data = await file.arrayBuffer(); if (new Uint8Array(data).byteLength === 0) throw new Error("Le script est vide.");
-  if (confirmWrite("Envoyer ce script ?")) await sendPayload(USB.script, 0, data, "Script");
+  const source = new Uint8Array(await file.arrayBuffer()); if (source.byteLength === 0) throw new Error("Le script est vide.");
+  const base = file.name.replace(/\.py$/i, "");
+  if (!/^[A-Za-z_][A-Za-z0-9_-]{0,39}$/.test(base)) throw new Error("Le nom doit contenir 1 à 40 lettres, chiffres, tirets ou underscores et ne pas commencer par un chiffre.");
+  const name = new TextEncoder().encode(`${base}.py`);
+  if (source.byteLength > 32 * 1024 || source.byteLength + name.byteLength + 1 > 32 * 1024 + 44) throw new Error("Le script dépasse la limite de 32 KiB.");
+  const payload = new Uint8Array(1 + name.byteLength + source.byteLength); payload[0] = name.byteLength; payload.set(name, 1); payload.set(source, 1 + name.byteLength);
+  if (confirmWrite("Envoyer ce script ?")) await sendPayload(USB.script, 0, payload, "Script");
 }
 async function sendNwa() {
   const file = selectedFile("nwa-file"); if (!file) throw new Error("Choisissez un fichier .nwa."); const data = await file.arrayBuffer(); const bytes = new Uint8Array(data); const view = new DataView(data);
   if (bytes.length < 52 || new TextDecoder().decode(bytes.slice(0, 4)) !== "\x7fELF" || bytes[4] !== 1 || bytes[5] !== 1 || view.getUint16(16, true) !== 1 || view.getUint16(18, true) !== 40) throw new Error("Le fichier doit être un ELF32 ARM relocatable (.nwa).");
-  if (data.byteLength > 0x5df000) throw new Error("Ce fichier NWA est trop volumineux pour le stockage réservé.");
+  if (data.byteLength > 0x5b0000) throw new Error("Ce fichier NWA est trop volumineux pour le stockage réservé.");
   if (confirmWrite("Installer cette application NWA ?")) {
     const address = await requestNwaPlacement(data.byteLength);
     await sendPayload(USB.files, address, data, "NWA");

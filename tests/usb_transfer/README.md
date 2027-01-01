@@ -57,7 +57,7 @@ protected address rejection, and the reduction from 1,025 legacy blocks to
 256-byte page at a time and uses the bootloader-compatible `0x33` then `0x32`
 command sequence.
 
-USB-installed apps use the dedicated slot `0x90200000`. The built-in range
+USB-installed apps use the dedicated slot `0x90790000`. The built-in range
 starts at `0x90100000` and contains `home`, so the protocol rejects attempts to
 write there. Startup validation ignores invalid app metadata and continues
 booting `home` when the user slot contains a damaged image.

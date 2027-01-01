@@ -269,10 +269,28 @@ class UsbTransferTests(unittest.TestCase):
         # completion 0 means the host cannot safely send packet 2.
         self.assertEqual(device.address, APP_START + 55)
 
-    def test_script_is_rejected_by_current_kernel_contract(self):
+    def test_script_is_stored_with_filename_and_utf8_source(self):
         device = KernelTransfer(NorFlash())
-        packet = make_header(SCRIPT, 0, 3) + b"abc"
-        self.assertEqual(device.receive(packet), [UNSUPPORTED])
+        payload = bytes([7]) + b"demo.py" + "print('é')".encode()
+        responses = [device.receive(packet.data) for packet in host_packets(SCRIPT, 0, payload)]
+        self.assertEqual(responses[-1], [ACK_RECEIVED, OK])
+        self.assertEqual(device.scripts["demo.py"], "print('é')".encode())
+
+    def test_script_accepts_the_maximum_web_filename(self):
+        device = KernelTransfer(NorFlash())
+        name = b"a" * 40 + b".py"
+        payload = bytes([len(name)]) + name + b"pass"
+        responses = [device.receive(packet.data) for packet in host_packets(SCRIPT, 0, payload)]
+        self.assertEqual(responses[-1], [ACK_RECEIVED, OK])
+        self.assertEqual(device.scripts[name.decode()], b"pass")
+
+    def test_script_accepts_hyphens_used_by_normal_python_filenames(self):
+        device = KernelTransfer(NorFlash())
+        name = b"hello-world.py"
+        payload = bytes([len(name)]) + name + b"print('hello')"
+        responses = [device.receive(packet.data) for packet in host_packets(SCRIPT, 0, payload)]
+        self.assertEqual(responses[-1], [ACK_RECEIVED, OK])
+        self.assertEqual(device.scripts[name.decode()], b"print('hello')")
 
     def test_invalid_app_address_is_rejected_before_flash(self):
         device = KernelTransfer(NorFlash())
@@ -331,7 +349,7 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("app.icon_size == 0", process)
         self.assertIn("USER_APP_FLASH", process)
         self.assertIn("address == APP_START", usb)
-        self.assertIn('value="0x90200000"', page)
+        self.assertIn('value="0x90790000"', page)
 
     def test_nwa_uses_explicit_place_then_files_commands(self):
         root = Path(__file__).parents[2]

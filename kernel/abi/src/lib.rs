@@ -33,12 +33,19 @@ pub const APP_FLASH: core::ops::Range<u32> = 0x9010_0000..SETTINGS;
 /// The built-in apps, including `home`, occupy the range before this address.
 /// Keeping the USB install slot separate means a bad app transfer cannot
 /// replace the program that is needed to recover and launch the calculator.
-pub const USER_APP_FLASH: u32 = 0x9020_0000;
-pub const SETTINGS: u32 = 0x903F_0000;
-/// NWA records are kept after the legacy user-app slot. The settings sector
-/// at `SETTINGS` remains reserved and is deliberately skipped by the kernel.
-pub const NWA_START: u32 = 0x9021_0000;
-pub const NWA_END: u32 = 0x9080_0000;
+pub const USER_APP_FLASH: u32 = 0x9079_0000;
+pub const SETTINGS: u32 = 0x9078_0000;
+/// NWA records start after the built-in app image and stop before the settings
+/// sector. The user-app slot follows settings, so neither pool can overlap it.
+pub const NWA_START: u32 = 0x9034_0000;
+/// Two alternating 128 KiB halves reserved for the persistent key/value store (Python scripts,
+/// shared variables and app history). NWA ends before this area.
+pub const PYTHON_STORE_START: u32 = 0x907C_0000;
+pub const PYTHON_STORE_SIZE: u32 = 0x0004_0000;
+pub const NWA_END: u32 = SETTINGS;
+pub const STORE_KEYS: usize = 256;
+pub const CLIPBOARD_SIZE: usize = 1024;
+pub const PYTHON_QUOTA: usize = 96 * 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]

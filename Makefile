@@ -61,10 +61,10 @@ bootloader: | $(BUILD)
 
 kernel: | $(BUILD)
 	$(CARGO_FIRMWARE) --package graphite-ui-library
-	$(LLD) -T tools/library.ld --gc-sections $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
+	$(LLD) -T tools/library.ld --gc-sections --icf=all $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
 	$(OBJCOPY) -O binary $(BUILD)/graphite-ui.elf $(LIBRARY_BIN)
 	$(CARGO_FIRMWARE) --package librecalc-math-library
-	$(LLD) -T tools/math-library.ld --gc-sections $(FIRMWARE_TARGET)/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
+	$(LLD) -T tools/math-library.ld --gc-sections --icf=all $(FIRMWARE_TARGET)/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-math.elf $(MATH_LIBRARY_BIN)
 	$(CARGO_FIRMWARE) $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash) $(if $(filter dev,$(MAKECMDGOALS)),--features librecalc-settings/dev)
 	: > $(APPS_BIN)
@@ -72,7 +72,7 @@ kernel: | $(BUILD)
 		truncate -s %4096 $(APPS_BIN) && \
 		address=$$((0x90100000 + $$(stat -c %s $(APPS_BIN)))) && \
 		$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap $(FIRMWARE_TARGET)/liblibrecalc_$$app.a -o $(BUILD)/$$app.lca && \
-		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --gc-sections $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
+		$(LLD) -T tools/app.ld --defsym=__app_flash=$$address --gc-sections --icf=all $(BUILD)/$$app.lca -o $(BUILD)/$$app.elf && \
 		$(OBJCOPY) -O binary $(BUILD)/$$app.elf $(BUILD)/$$app.bin && \
 		cat $(BUILD)/$$app.bin >> $(APPS_BIN) || exit 1; \
 	done
@@ -85,7 +85,7 @@ example-hello: | $(BUILD)
 	$(CARGO_FIRMWARE) --package unboundos-example-hello
 	mkdir -p $(dir $(EXAMPLE_HELLO_BIN))
 	$(LLD) -r -u _start -u __app_name -u __app_icon -u __app_flags -u __app_heap $(FIRMWARE_TARGET)/libunboundos_example_hello.a -o $(BUILD)/hello-world.lca
-	$(LLD) -T tools/app.ld --defsym=__app_flash=0x90200000 --gc-sections $(BUILD)/hello-world.lca -o $(BUILD)/hello-world.elf
+	$(LLD) -T tools/app.ld --defsym=__app_flash=0x90790000 --gc-sections --icf=all $(BUILD)/hello-world.lca -o $(BUILD)/hello-world.elf
 	$(OBJCOPY) -O binary $(BUILD)/hello-world.elf $(EXAMPLE_HELLO_BIN)
 	truncate -s 65536 $(EXAMPLE_HELLO_BIN)
 

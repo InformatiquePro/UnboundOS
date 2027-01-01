@@ -27,6 +27,10 @@ ICONS = {
     "nwa": ("#5e5ce6", "folder"),
     "led": ("#ff453a", "lamp"),
     "uitest": ("#ff375f", "smile"),
+    "solver": ("#ff375f", "equal"),
+    "statistics": ("#30d158", "bars"),
+    "probability": ("#ff9f0a", "bell"),
+    "python": ("#636366", "terminal"),
 }
 
 
@@ -74,6 +78,21 @@ def glyph(draw: ImageDraw.ImageDraw, kind: str) -> None:
         draw.ellipse((26, 17, 70, 61), outline=white, width=6)
         draw.rectangle((38, 59, 58, 71), fill=white)
         draw.line((38, 77, 58, 77), fill=white, width=5)
+    elif kind == "equal":
+        draw.line((24, 38, 72, 38), fill=white, width=6)
+        draw.line((24, 58, 72, 58), fill=white, width=6)
+    elif kind == "bars":
+        draw.rectangle((20, 52, 31, 74), fill=white)
+        draw.rectangle((42, 38, 53, 74), fill=white)
+        draw.rectangle((64, 24, 75, 74), fill=white)
+    elif kind == "bell":
+        draw.arc((24, 20, 72, 78), 180, 360, fill=white, width=5)
+        draw.line((24, 49, 72, 49), fill=white, width=5)
+        draw.ellipse((43, 73, 53, 83), fill=white)
+    elif kind == "terminal":
+        draw.rounded_rectangle((17, 22, 79, 74), 6, outline=white, width=5)
+        draw.line((29, 42, 38, 50, 29, 58), fill=white, width=4)
+        draw.line((45, 59, 66, 59), fill=white, width=4)
     else:
         draw.ellipse((19, 19, 77, 77), outline=white, width=5)
         draw.ellipse((34, 39, 40, 45), fill=white)

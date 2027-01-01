@@ -62,6 +62,8 @@ const STATUS_NWA_PLACE: u8 = 22;
 const STATUS_THEME_PLACE: u8 = 23;
 const STATUS_THEME_STORAGE: u8 = 24;
 const STATUS_THEME_INVALID: u8 = 25;
+const STATUS_SCRIPT_INVALID: u8 = 26;
+const STATUS_SCRIPT_STORAGE: u8 = 27;
 // The H725 is using its internal Full-Speed PHY (HS peripheral, FS bus).
 // Bulk endpoints on a Full-Speed bus are limited to 64 bytes.
 const MAX_PACKET: usize = 64;
@@ -83,6 +85,8 @@ static TRANSFER: Mutex<RefCell<Transfer>> = Mutex::new(RefCell::new(Transfer::ne
 static NWA_RESERVATION: Mutex<RefCell<Option<NwaReservation>>> = Mutex::new(RefCell::new(None));
 static THEME_RESERVATION: Mutex<RefCell<Option<ThemeReservation>>> = Mutex::new(RefCell::new(None));
 static RESPONSE: Mutex<RefCell<Option<Response>>> = Mutex::new(RefCell::new(None));
+static SCRIPT_DATA: Mutex<RefCell<[u8; 32 * 1024 + 64]>> =
+    Mutex::new(RefCell::new([0; 32 * 1024 + 64]));
 
 pub fn init() {
     let allocator = cortex_m::singleton!(: UsbBusAllocator<UsbBus<Usb>> = initialize_usb(FAST_CPU_MHZ * 500_000)).unwrap();
@@ -193,7 +197,7 @@ impl<B: UsbBusTrait> Protocol<'_, B> {
         match request {
             GET_VER => Some(env!("CARGO_PKG_VERSION").as_bytes()),
             GET_OS => Some(b"UnboundOS"),
-            GET_ABI => Some(b"1.4.1-Unbound"),
+            GET_ABI => Some(b"1.5-Unbound"),
             GET_HARDWARE => Some(b"NW N0120"),
             GET_TRANSFER_BLOCK => Some(b"256"),
             _ => None,
@@ -346,7 +350,18 @@ impl Transfer {
                 if address == APP_START
                     && end <= address + SECTOR_SIZE
                     && address.is_multiple_of(SECTOR_SIZE) => {}
-            SEND_SCRIPT => return Err(STATUS_UNSUPPORTED),
+            // The web flasher allows a 40-character basename plus the `.py` suffix.
+            SEND_SCRIPT if address == 0 && length <= (32 * 1024 + 44) as u32 => {
+                self.command = Some(command);
+                self.address = 0;
+                self.remaining = length;
+                self.erased = None;
+                self.header_checked = true;
+                self.page_len = 0;
+                self.nwa_slot = None;
+                self.theme_slot = None;
+                return Ok(9);
+            }
             SEND_NWA_PLACE if address == 0 => {
                 if nwa_reservation.is_some()
                     || theme_reservation.is_some()
@@ -500,6 +515,33 @@ fn process_packet(packet: &Packet) {
         fail_transfer(STATUS_INVALID);
         return;
     }
+    if cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow().command == Some(SEND_SCRIPT)) {
+        let done = cortex_m::interrupt::free(|cs| {
+            let mut transfer = TRANSFER.borrow(cs).borrow_mut();
+            let at = transfer.address as usize;
+            let end = at.saturating_add(data.len());
+            if end > 32 * 1024 + 64 {
+                return Err(STATUS_SCRIPT_INVALID);
+            }
+            SCRIPT_DATA.borrow(cs).borrow_mut()[at..end].copy_from_slice(data);
+            transfer.address = end as u32;
+            transfer.remaining -= data.len() as u32;
+            Ok(transfer.remaining == 0)
+        });
+        let Ok(done) = done else {
+            fail_transfer(STATUS_SCRIPT_INVALID);
+            return;
+        };
+        if done {
+            if finish_script().is_err() {
+                fail_transfer(STATUS_SCRIPT_STORAGE);
+                return;
+            }
+            cortex_m::interrupt::free(|cs| TRANSFER.borrow(cs).borrow_mut().command = None);
+        }
+        status(STATUS_OK);
+        return;
+    }
     let header_valid = cortex_m::interrupt::free(|cs| {
         let mut transfer = TRANSFER.borrow(cs).borrow_mut();
         if !transfer.header_checked {
@@ -624,6 +666,50 @@ fn nwa_status(error: librecalc_abi::Error) -> u8 {
     } else {
         STATUS_INVALID
     }
+}
+
+fn finish_script() -> Result<(), ()> {
+    cortex_m::interrupt::free(|cs| {
+        let data = SCRIPT_DATA.borrow(cs).borrow();
+        let used = TRANSFER.borrow(cs).borrow().address as usize;
+        if used < 2 {
+            return Err(());
+        }
+        let name_len = usize::from(data[0]);
+        if !(4..=43).contains(&name_len) || 1 + name_len >= used {
+            return Err(());
+        }
+        let name = &data[1..1 + name_len];
+        if !name
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte == b'-' || *byte == b'.')
+            || !name
+                .first()
+                .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+            || !name.ends_with(b".py")
+        {
+            return Err(());
+        }
+        let source = &data[1 + name_len..used];
+        if core::str::from_utf8(source).is_err() {
+            return Err(());
+        }
+        let mut key_buf = [0u8; 64];
+        let prefix = b"python/";
+        key_buf[..prefix.len()].copy_from_slice(prefix);
+        key_buf[prefix.len()..prefix.len() + name.len()].copy_from_slice(name);
+        let key = &key_buf[..prefix.len() + name.len()];
+        let others: usize = (0..)
+            .map_while(|index| crate::store::keys(b"python/", index).ok())
+            .filter(|other| *other != key)
+            .filter_map(|other| crate::store::get(other).ok())
+            .map(<[u8]>::len)
+            .sum();
+        if others.saturating_add(source.len()) > librecalc_abi::PYTHON_QUOTA {
+            return Err(());
+        }
+        crate::store::set(key, source).map_err(|_| ())
+    })
 }
 
 fn finalize_length(slot: u32) -> u32 {

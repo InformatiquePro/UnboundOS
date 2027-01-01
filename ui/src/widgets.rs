@@ -1,10 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{Align, Font, Icon, Response, Theme, Ui};
-use alloc::string::String;
+use alloc::{string::String, vec, vec::Vec};
 use librecalc_abi::Key;
 
 pub struct Change<T>(pub Option<T>);
+
+#[derive(Default)]
+pub struct Tabs {
+    pub selected: usize,
+    pub active: bool,
+}
+
+pub fn wrap(text: &str, font: Font, width: i16) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let line = lines.last_mut().unwrap();
+        let start = line.len();
+        if start > 0 {
+            line.push(' ');
+        }
+        line.push_str(word);
+        if start > 0 && crate::text_size(line, font).width > width {
+            line.truncate(start);
+            lines.push(word.into());
+        }
+    }
+    lines
+}
+
+pub fn fit(text: &str, font: Font, width: i16) -> String {
+    let mut text = String::from(text);
+    while crate::text_size(&text, font).width > width && text.pop().is_some() {}
+    text
+}
 
 impl<T> Change<T> {
     pub fn on_change(self, change: impl FnOnce(T)) {
@@ -21,6 +50,31 @@ impl Response {
 }
 
 impl Ui {
+    pub fn tabs(&mut self, labels: &[&str], tabs: &mut Tabs) -> Change<usize> {
+        if labels.is_empty() {
+            return Change(None);
+        }
+        let old = tabs.selected;
+        tabs.selected = tabs.selected.min(labels.len() - 1);
+        let mut selected = None;
+        self.row().gap(4).show(|ui| {
+            for (index, label) in labels.iter().enumerate() {
+                ui.button(label).on_click(|| selected = Some(index));
+            }
+        });
+        if let Some(index) = selected {
+            tabs.selected = index;
+            tabs.active = true;
+        }
+        Change((tabs.selected != old).then_some(tabs.selected))
+    }
+
+    /// A compatibility field for imported apps. UnboundOS's editor is text based, so it uses the
+    /// same keyboard path while retaining the richer app layout and labels.
+    pub fn math_field(&mut self, _label: &str, placeholder: &str, value: &str) -> Change<String> {
+        self.text_field(placeholder, value)
+    }
+
     pub fn status_bar(&mut self, title: &str) {
         let raw_time = librecalc_abi::get_time().unwrap_or(0);
         let hours = (raw_time >> 16) & 0xFF;

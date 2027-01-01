@@ -577,7 +577,7 @@ fn main() -> u32 {
                         let rows = [
                             ("UnboundOS", os_ver),
                             ("UnboundOS_APPS_ABI", abi_ver),
-                            ("APPS_PACK", "PROD2.3.2"),
+                            ("APPS_PACK", "PROD2.4"),
                             (s.hardware, "NumWorks N0120"),
                             (s.battery, &bat_str),
                             (s.uptime, &uptime_str),

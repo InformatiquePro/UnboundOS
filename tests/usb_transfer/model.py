@@ -21,16 +21,18 @@ FILES_FAST = 0x16
 ACK_RECEIVED = 5
 OK = 0
 UNSUPPORTED = 3
+SCRIPT_INVALID = 26
+SCRIPT_STORAGE = 27
 INVALID = 1
 DENIED = 2
 HOME_START = 0x9010_0000
-APP_START = 0x9020_0000
+APP_START = 0x9079_0000
 SECTOR_SIZE = 0x1_0000
 PAGE_SIZE = 256
 MAX_PACKET = 64
 TRANSFER_BLOCK = 256
-NWA_START = 0x9021_0000
-NWA_END = 0x9080_0000
+NWA_START = 0x9034_0000
+NWA_END = 0x9078_0000
 NWA_RECORD_SIZE = 0x100
 
 
@@ -128,6 +130,8 @@ class KernelTransfer:
         self.page_len = 0
         self.drop_completion = drop_completion
         self.fast = False
+        self.script_data = bytearray()
+        self.scripts: dict[str, bytes] = {}
 
     def receive(self, packet: bytes) -> list[int]:
         if self.command is None:
@@ -138,27 +142,55 @@ class KernelTransfer:
             command = APP if wire_command == APP_FAST else wire_command
             end = address + length
             if command == SCRIPT:
-                return [UNSUPPORTED]
-            if command != APP:
+                if address != 0 or not (1 <= length <= 32 * 1024 + 44):
+                    return [INVALID]
+                self.command = command
+                self.address = 0
+                self.remaining = length
+                self.script_data.clear()
+                data = packet[9:]
+            elif command != APP:
                 return [DENIED]
-            if (
+            if command == APP and (
                 address < APP_START
                 or address % SECTOR_SIZE
                 or length != SECTOR_SIZE
                 or end > address + SECTOR_SIZE
             ):
                 return [INVALID]
-            self.command = command
-            self.address = address
-            self.remaining = length
-            self.header_checked = False
-            self.page_len = 0
-            data = packet[9:]
+            if command == APP:
+                self.command = command
+                self.address = address
+                self.remaining = length
+                self.header_checked = False
+                self.page_len = 0
+                data = packet[9:]
         else:
             data = packet
 
         if not data or len(data) > self.remaining:
             return [INVALID]
+        if self.command == SCRIPT:
+            self.script_data.extend(data)
+            self.remaining -= len(data)
+            if self.remaining:
+                return [ACK_RECEIVED, OK]
+            if len(self.script_data) < 2:
+                return [SCRIPT_INVALID]
+            name_len = self.script_data[0]
+            name = bytes(self.script_data[1 : 1 + name_len])
+            source = bytes(self.script_data[1 + name_len :])
+            valid_start = name[:1].isalpha() or name[:1] == b"_"
+            valid_chars = all(byte in b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-." for byte in name)
+            if not (4 <= name_len <= 43) or not name.endswith(b".py") or not valid_start or not valid_chars:
+                return [SCRIPT_INVALID]
+            try:
+                source.decode("utf-8")
+            except UnicodeDecodeError:
+                return [SCRIPT_INVALID]
+            self.scripts[name.decode()] = source
+            self.command = None
+            return [ACK_RECEIVED, OK]
         if self.command == APP and not self.header_checked:
             if len(data) < 40 or data[:4] != b"LCAP":
                 return [INVALID]

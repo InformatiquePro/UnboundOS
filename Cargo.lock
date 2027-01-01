@@ -511,11 +511,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "graphite-plot"
+version = "0.1.0"
+dependencies = [
+ "graphite-ui",
+ "libm",
+ "librecalc-abi",
+ "librecalc-numeric",
+ "librecalc-shared",
+]
+
+[[package]]
 name = "graphite-ui"
 version = "0.1.0"
 dependencies = [
  "fontdue",
  "librecalc-abi",
+ "librecalc-shared",
  "serde_json",
 ]
 
@@ -761,6 +773,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "librecalc-i18n"
+version = "0.1.0"
+dependencies = [
+ "librecalc-abi",
+ "serde_json",
+]
+
+[[package]]
 name = "librecalc-kernel"
 version = "0.1.0"
 dependencies = [
@@ -800,11 +820,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "librecalc-numeric"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "librecalc-shared",
+]
+
+[[package]]
 name = "librecalc-nwa"
 version = "0.1.0"
 dependencies = [
  "graphite-ui",
  "librecalc-abi",
+]
+
+[[package]]
+name = "librecalc-probability"
+version = "0.1.0"
+dependencies = [
+ "graphite-plot",
+ "graphite-ui",
+ "libm",
+ "librecalc-abi",
+ "librecalc-i18n",
+ "librecalc-numeric",
+]
+
+[[package]]
+name = "librecalc-python"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "graphite-ui",
+ "libm",
+ "librecalc-abi",
+ "librecalc-i18n",
+ "librecalc-numeric",
 ]
 
 [[package]]
@@ -824,6 +876,41 @@ dependencies = [
  "graphite-ui",
  "librecalc-abi",
  "serde_json",
+]
+
+[[package]]
+name = "librecalc-shared"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "librecalc-solver"
+version = "0.1.0"
+dependencies = [
+ "graphite-plot",
+ "graphite-ui",
+ "libm",
+ "librecalc-abi",
+ "librecalc-eigenmath",
+ "librecalc-i18n",
+ "librecalc-math",
+ "librecalc-numeric",
+]
+
+[[package]]
+name = "librecalc-statistics"
+version = "0.1.0"
+dependencies = [
+ "graphite-plot",
+ "graphite-ui",
+ "libm",
+ "librecalc-abi",
+ "librecalc-i18n",
+ "librecalc-numeric",
 ]
 
 [[package]]

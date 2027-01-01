@@ -1,0 +1,18 @@
+[package]
+name = "librecalc-statistics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+bench = false
+
+[dependencies]
+librecalc-i18n.workspace = true
+librecalc-abi.workspace = true
+graphite-ui.workspace = true
+graphite-plot.workspace = true
+librecalc-numeric.workspace = true
+libm = "0.2"

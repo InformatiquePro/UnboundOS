@@ -8,16 +8,16 @@ import unittest
 
 ROOT = Path(__file__).parents[2]
 EXAMPLES = ROOT / "examples_nwa"
-NWA_START = 0x9021_0000
-NWA_END = 0x9080_0000
-SETTINGS = 0x903F_0000
+NWA_START = 0x9034_0000
+NWA_END = 0x9078_0000
+SETTINGS = 0x9078_0000
 SECTOR = 0x1_0000
 RELOCS = {2, 3, 10, 30, 42, 47, 48}
 RAM_BASE = 0x2402_7000
 RAM_END = 0x2405_0000
 RAM_HEAP_END = RAM_END - 0x500
 RAM_EXTERNAL_DATA = RAM_HEAP_END + 0x200
-PAYLOAD_BASE = 0x9021_0100
+PAYLOAD_BASE = 0x9034_0100
 FLASH_PAGE = 256
 RELOCATION_BUFFER = 512
 
@@ -368,7 +368,7 @@ class NwaExamplesTests(unittest.TestCase):
             data, sections = elf(path)
             writable = sum(section[5] for section in sections if section[2] & 1)
             self.assertLessEqual(writable, runtime_capacity, path.name)
-            self.assertLess(len(data) + 0x100, 0x5DF000, path.name)
+            self.assertLess(len(data) + 0x100, 0x5B0000, path.name)
 
     def test_aligned_writable_layout_is_the_limit_used_by_the_loader(self):
         """The validation model includes padding, not only raw section bytes."""
@@ -467,19 +467,19 @@ class NwaExamplesTests(unittest.TestCase):
             if next_cursor >= NWA_END:
                 break
             cursor = next_cursor
-        self.assertGreater(NWA_END - NWA_START - SECTOR, 0x5DF000)
+        self.assertGreaterEqual(NWA_END - NWA_START - SECTOR, 0x420000)
 
     def test_aelyx_fits_even_when_unused_flash_contains_old_data(self):
         payload_size = (EXAMPLES / "AelyxV2-NumWorks.nwa").stat().st_size
         self.assertEqual(payload_size, 3_766_688)
         self.assertEqual(slot_size(payload_size), 0x3A0000)
         # Dirty sectors are not records and can be erased during the transfer.
-        self.assertEqual(reserve(payload_size, []), SETTINGS + SECTOR)
+        self.assertEqual(reserve(payload_size, []), NWA_START)
 
     def test_valid_nwa_record_is_the_only_thing_that_blocks_a_slot(self):
-        payload_size = (EXAMPLES / "AelyxV2-NumWorks.nwa").stat().st_size
-        existing = (SETTINGS + SECTOR, slot_size(payload_size))
-        self.assertIsNone(reserve(payload_size, [existing]))
+        payload_size = 0x10000
+        existing = (NWA_START, slot_size(payload_size))
+        self.assertEqual(reserve(payload_size, [existing]), NWA_START + slot_size(payload_size))
 
     def test_relocation_model_reaches_finalize_for_every_example(self):
         crossing_sites = {}
@@ -688,7 +688,7 @@ class NwaSourceContractTests(unittest.TestCase):
         entry_section = names.index(b".text.eadk_main")
         entry = sections[entry_section][4]
         fault_pc = PAYLOAD_BASE + entry + 0xA
-        self.assertEqual(fault_pc, 0x9021_0972)
+        self.assertEqual(fault_pc, 0x9034_0972)
         # `str r4, [r3]`, immediately after the literal load, initializes a
         # writable global. This rules out a bad Thumb entry diagnosis.
         self.assertEqual(data[entry + 0xA:entry + 0xC], bytes.fromhex("1c60"))

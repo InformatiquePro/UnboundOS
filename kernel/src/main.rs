@@ -21,6 +21,7 @@ mod nwa;
 mod process;
 mod settings;
 mod storage;
+mod store;
 mod svc;
 mod theme;
 mod theme_script;

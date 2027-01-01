@@ -16,9 +16,9 @@ import unittest
 ROOT = Path(__file__).parents[2]
 EXAMPLES = ROOT / "examples_nwa"
 DRIVER = ROOT / "kernel/src/nwa_driver"
-NWA_START = 0x9021_0000
-NWA_END = 0x9080_0000
-SETTINGS = 0x903F_0000
+NWA_START = 0x9034_0000
+NWA_END = 0x9078_0000
+SETTINGS = 0x9078_0000
 SECTOR = 0x1_0000
 RAM_BASE = 0x2402_7000
 RAM_END = 0x2405_0000

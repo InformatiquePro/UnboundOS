@@ -12,6 +12,10 @@ members = [
     "apps/suite",
     "apps/home",
     "apps/nwa",
+    "apps/solver",
+    "apps/statistics",
+    "apps/probability",
+    "apps/python",
     "examples/hello-world",
     "bootloader",
     "hardware",
@@ -20,8 +24,12 @@ members = [
     "math",
     "math/eigenmath",
     "math/library",
+    "math/numeric",
     "ui",
     "ui/library",
+    "ui/plot",
+    "ui/shared",
+    "i18n",
     "themes/sdk",
 ]
 resolver = "3"
@@ -38,6 +46,10 @@ embedded-graphics = { version = "=0.8.2", default-features = false }
 fontdue = "=0.9.5"
 embedded-sprites-macro = "=0.1.0"
 graphite-ui = { path = "ui" }
+graphite-plot = { path = "ui/plot" }
+librecalc-numeric = { path = "math/numeric" }
+librecalc-shared = { path = "ui/shared" }
+librecalc-i18n = { path = "i18n" }
 n0120-hardware = { path = "hardware" }
 librecalc-abi = { path = "kernel/abi" }
 rlsf = "=0.2.3"

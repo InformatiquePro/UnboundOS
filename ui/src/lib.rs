@@ -9,10 +9,29 @@ use librecalc_abi::{CHARACTERS, Rect};
 mod strings;
 mod ui;
 mod widgets;
-pub use ui::{Align, Response, Theme, Ui, run};
-pub use widgets::Change;
+pub mod shared;
+pub use ui::{Align, Response, Theme, Ui, DARK, next_keys, run};
+pub use widgets::{Change, Tabs, fit, wrap};
 
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+
+/// Compatibility aliases for icons used by the newer apps. They intentionally reuse existing
+/// Lucide glyphs so the icon table ABI and the firmware footprint stay unchanged.
+impl Icon {
+    pub const Equal: Self = Self::Sigma;
+    pub const ListOrdered: Self = Self::ChartColumn;
+    pub const ChartScatter: Self = Self::ChartSpline;
+    pub const ChartBellCurve: Self = Self::ChartSpline;
+    pub const TriangleAlert: Self = Self::CircleDashed;
+    pub const SquareTerminal: Self = Self::Code;
+    pub const FileCode: Self = Self::Code;
+    pub const Plus: Self = Self::Check;
+}
+
+impl Font {
+    pub const Code: Self = Self::Body;
+    pub const CodeSmall: Self = Self::Small;
+}
 pub const fn app_icon(icon: Icon, color: u16) -> u32 {
     icon as u32 | (color as u32) << 16
 }
@@ -415,7 +434,7 @@ library! {
 }
 
 pub mod color {
-    const fn rgb(hex: u32) -> u16 {
+    pub const fn rgb(hex: u32) -> u16 {
         (hex >> 8 & 0xF800 | hex >> 5 & 0x07E0 | hex >> 3 & 0x001F) as u16
     }
 
@@ -439,4 +458,5 @@ pub mod color {
     pub const AMBER_600: u16 = rgb(0xD97706);
     pub const VIOLET_500: u16 = rgb(0x8B5CF6);
     pub const ROSE_500: u16 = rgb(0xF43F5E);
+    pub const RED_500: u16 = ROSE_500;
 }

@@ -21,7 +21,7 @@ pub struct Theme {
     pub focus_text: u16,
 }
 
-const DARK: Theme = Theme {
+pub const DARK: Theme = Theme {
     background: NEUTRAL_900,
     surface: NEUTRAL_800,
     track: NEUTRAL_700,
@@ -617,7 +617,7 @@ fn draw_theme_effect(ui: &mut Ui, effect: ThemeEffect, clip: Rect) {
     }
 }
 
-fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool, repaint_at: u64) -> u64 {
+pub fn next_keys(held: &mut u64, repeat: &mut u64, animating: bool, repaint_at: u64) -> u64 {
     const ARROWS: u64 = 0b1111;
     let deadline = librecalc_abi::uptime()
         .unwrap_or(0)
@@ -714,6 +714,14 @@ fn slide(commands: &[Command], from: i16, frame: &mut [u16]) {
 }
 
 impl Ui {
+    pub fn stay(&mut self) {
+        self.keys &= !(1 << Key::Home as u8);
+    }
+
+    pub fn repaint_all(&mut self) {
+        self.repaint_at = 0;
+    }
+
     pub fn column(&mut self) -> Node<'_> {
         self.push(Kind::Column)
     }
@@ -778,6 +786,16 @@ impl Ui {
     pub fn held(&self, key: Key) -> bool {
         key.is_pressed(self.held)
     }
+
+    /// True in the frame where HOME is pressed, allowing apps to persist their state before exit.
+    pub fn leaving(&self) -> bool {
+        Key::Home.is_pressed(self.keys)
+    }
+
+    /// Compatibility hook for apps inserting a toolbox token into a structured field. The
+    /// UnboundOS text editor consumes the next key directly; keeping this hook harmless preserves
+    /// the app ABI without adding a second editor state machine.
+    pub fn insert(&mut self, _text: &str) {}
 
     pub fn take(&mut self, key: Key) -> bool {
         let pressed = self.pressed(key);
