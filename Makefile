@@ -33,6 +33,22 @@ UI_SHARED_SYMBOLS := \
 	-u graphite_ui_list_row -u graphite_ui_toggle -u graphite_ui_slider \
 	-u graphite_ui_progress -u graphite_ui_divider -u graphite_ui_text_field \
 	-u graphite_ui_dialog -u graphite_ui_menu
+
+PLOT_SHARED_SYMBOLS := \
+	-u graphite_plot_window_is_valid -u graphite_plot_window_x_at \
+	-u graphite_plot_window_y_at -u graphite_plot_window_column \
+	-u graphite_plot_window_row -u graphite_plot_window_zoom \
+	-u graphite_plot_window_pan -u graphite_plot_window_navigate \
+	-u graphite_plot_tick_step -u graphite_plot_tick_label \
+	-u graphite_plot_new -u graphite_plot_blank -u graphite_plot_axes \
+	-u graphite_plot_pixel -u graphite_plot_rect -u graphite_plot_text_at \
+	-u graphite_plot_label -u graphite_plot_runs -u graphite_plot_add_run \
+	-u graphite_plot_push_runs -u graphite_plot_curve \
+	-u graphite_plot_curve_between -u graphite_plot_segment \
+	-u graphite_plot_polyline -u graphite_plot_dot -u graphite_plot_cross \
+	-u graphite_plot_bar -u graphite_plot_fill_under \
+	-u graphite_plot_vertical -u graphite_plot_horizontal \
+	-u graphite_plot_cursor -u graphite_plot_push -u graphite_plot_finish
 NUMERIC_SHARED_SYMBOLS := -u librecalc_numeric_format -u librecalc_numeric_format_g \
 	-u librecalc_numeric_format_fixed -u librecalc_numeric_format_exp \
 	-u librecalc_numeric_parse_float
@@ -82,12 +98,12 @@ bootloader: | $(BUILD)
 	python3 tools/pack_dfu.py $(BOOTLOADER_BIN) $(TRAMPOLINE_BIN) $(BUILD)/librecalc-bootloader.dfu
 
 kernel: | $(BUILD)
-	$(CARGO_FIRMWARE) --package graphite-ui-library
-	$(LLD) -T tools/library.ld $(UI_SHARED_SYMBOLS) --gc-sections --icf=all $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
-	$(OBJCOPY) -O binary $(BUILD)/graphite-ui.elf $(LIBRARY_BIN)
 	$(CARGO_FIRMWARE) --package librecalc-math-library
 	$(LLD) -T tools/math-library.ld $(NUMERIC_SHARED_SYMBOLS) --gc-sections --icf=all $(FIRMWARE_TARGET)/liblibrecalc_math_library.a -o $(BUILD)/librecalc-math.elf
 	$(OBJCOPY) -O binary $(BUILD)/librecalc-math.elf $(MATH_LIBRARY_BIN)
+	$(CARGO_FIRMWARE) --package graphite-ui-library
+	$(LLD) -T tools/library.ld $(UI_SHARED_SYMBOLS) $(PLOT_SHARED_SYMBOLS) --just-symbols=$(BUILD)/librecalc-math.elf --gc-sections --icf=all $(FIRMWARE_TARGET)/libgraphite_ui_library.a -o $(BUILD)/graphite-ui.elf
+	$(OBJCOPY) -O binary $(BUILD)/graphite-ui.elf $(LIBRARY_BIN)
 	$(CARGO_FIRMWARE) $(addprefix --package librecalc-,$(APPS)) $(if $(CRASH),--features librecalc-hello/crash) $(if $(filter dev,$(MAKECMDGOALS)),--features librecalc-settings/dev)
 	: > $(APPS_BIN)
 	for app in $(APPS); do \

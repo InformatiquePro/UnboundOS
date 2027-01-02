@@ -9,9 +9,17 @@ pub enum Text {
 
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
+fn key_hash(key: &str) -> u32 {
+    key.bytes().fold(2_166_136_261, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
+    })
+}
+
 #[librecalc_shared::shared("librecalc_i18n_lookup")]
 pub fn lookup(lang: Lang, key: &str) -> Option<&'static Text> {
-    let index = CATALOG.binary_search_by_key(&key, |entry| entry.0).ok()?;
+    let index = CATALOG
+        .binary_search_by_key(&key_hash(key), |entry| entry.0)
+        .ok()?;
     Some(&CATALOG[index].1[lang as usize])
 }
 

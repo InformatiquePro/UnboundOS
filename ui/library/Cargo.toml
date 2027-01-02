@@ -13,5 +13,6 @@ bench = false
 
 [dependencies]
 graphite-ui = { workspace = true, features = ["shared-library"] }
+graphite-plot = { workspace = true, features = ["shared-library"] }
 librecalc-abi.workspace = true
 librecalc-i18n = { workspace = true, features = ["shared-library"] }

@@ -7,6 +7,7 @@ use alloc::{string::String, vec::Vec};
 use graphite_ui::{Command, Font, Shape, Theme, Ui, color::*, text_size};
 use librecalc_abi::{Key, Rect};
 use librecalc_numeric::{format_exp, format_fixed};
+use librecalc_shared::shared;
 
 pub const CURVES: [u16; 6] = [
     ROSE_500,
@@ -45,6 +46,7 @@ impl Window {
             y_max,
         }
     }
+    #[shared("graphite_plot_window_is_valid", Window)]
     pub fn is_valid(&self) -> bool {
         [self.x_min, self.x_max, self.y_min, self.y_max]
             .iter()
@@ -52,18 +54,23 @@ impl Window {
             && self.x_max > self.x_min
             && self.y_max > self.y_min
     }
+    #[shared("graphite_plot_window_x_at", Window)]
     pub fn x_at(&self, column: f64, width: i16) -> f64 {
         self.x_min + (column + 0.5) * (self.x_max - self.x_min) / f64::from(width)
     }
+    #[shared("graphite_plot_window_y_at", Window)]
     pub fn y_at(&self, row: f64, height: i16) -> f64 {
         self.y_max - (row + 0.5) * (self.y_max - self.y_min) / f64::from(height)
     }
+    #[shared("graphite_plot_window_column", Window)]
     pub fn column(&self, x: f64, width: i16) -> f64 {
         (x - self.x_min) / (self.x_max - self.x_min) * f64::from(width) - 0.5
     }
+    #[shared("graphite_plot_window_row", Window)]
     pub fn row(&self, y: f64, height: i16) -> f64 {
         (self.y_max - y) / (self.y_max - self.y_min) * f64::from(height) - 0.5
     }
+    #[shared("graphite_plot_window_zoom", Window)]
     pub fn zoom(&mut self, factor: f64, x: f64, y: f64) {
         self.set(Window {
             x_min: x + (self.x_min - x) * factor,
@@ -80,6 +87,7 @@ impl Window {
             *self = next;
         }
     }
+    #[shared("graphite_plot_window_pan", Window)]
     pub fn pan(&mut self, dx: f64, dy: f64) {
         let (w, h) = (self.x_max - self.x_min, self.y_max - self.y_min);
         self.set(Window {
@@ -115,6 +123,7 @@ impl Window {
             (self.y_min, self.y_max) = range;
         }
     }
+    #[shared("graphite_plot_window_navigate", Window)]
     pub fn navigate(&mut self, ui: &mut Ui) -> bool {
         let before = *self;
         let (cx, cy) = (
@@ -159,6 +168,7 @@ fn padded(low: f64, high: f64) -> (f64, f64) {
     let margin = (high - low) * 0.1;
     (low - margin, high + margin)
 }
+#[shared("graphite_plot_tick_step")]
 pub fn tick_step(min: f64, max: f64, count: f64) -> f64 {
     let raw = (max - min) / count.max(1.0);
     if !(raw.is_finite() && raw > 0.0) {
@@ -191,6 +201,7 @@ pub fn ticks(min: f64, max: f64, step: f64) -> impl Iterator<Item = f64> {
     };
     (0..count).map(move |index| first + index as f64 * step)
 }
+#[shared("graphite_plot_tick_label")]
 pub fn tick_label(value: f64, step: f64) -> String {
     let value = if libm::fabs(value) < step * 1e-6 {
         0.0
@@ -258,11 +269,13 @@ pub struct Plot {
 }
 
 impl Plot {
+    #[shared("graphite_plot_new", Plot)]
     pub fn new(width: i16, height: i16, window: Window, theme: &Theme) -> Self {
         let mut plot = Self::blank(width, height, window, theme);
         plot.axes();
         plot
     }
+    #[shared("graphite_plot_blank", Plot)]
     pub fn blank(width: i16, height: i16, window: Window, theme: &Theme) -> Self {
         let colors = Colors::from(theme);
         let mut plot = Plot {
@@ -284,6 +297,7 @@ impl Plot {
         );
         plot
     }
+    #[shared("graphite_plot_axes", Plot)]
     pub fn axes(&mut self) {
         if !self.window.is_valid() {
             return;
@@ -379,12 +393,14 @@ impl Plot {
             }
         }
     }
+    #[shared("graphite_plot_pixel", Plot)]
     pub fn pixel(&self, x: f64, y: f64) -> (f64, f64) {
         (
             self.window.column(x, self.width),
             self.window.row(y, self.height),
         )
     }
+    #[shared("graphite_plot_rect", Plot)]
     pub fn rect(&mut self, rect: Rect, color: u16, alpha: u8) {
         if rect.width <= 0 || rect.height <= 0 {
             return;
@@ -396,6 +412,7 @@ impl Plot {
             shape: Shape::Fill { radius: 0, alpha },
         });
     }
+    #[shared("graphite_plot_text_at", Plot)]
     pub fn text_at(&mut self, text: &str, x: i16, y: i16, font: Font, color: u16) {
         let size = text_size(text, font);
         let rect = Rect {
@@ -411,6 +428,7 @@ impl Plot {
             shape: Shape::Text(text.into(), font),
         });
     }
+    #[shared("graphite_plot_label", Plot)]
     pub fn label(&mut self, text: &str, x: f64, y: f64, color: u16) {
         let size = text_size(text, Font::Small);
         let (column, row) = self.pixel(x, y);
@@ -418,9 +436,11 @@ impl Plot {
         let top = (row as i16 - size.height - 3).clamp(1, (self.height - size.height - 1).max(1));
         self.text_at(text, left, top, Font::Small, color);
     }
+    #[shared("graphite_plot_runs", Plot)]
     pub fn runs(&self) -> Vec<(i16, i16)> {
         alloc::vec![(1, 0); self.width.max(0) as usize]
     }
+    #[shared("graphite_plot_add_run", Plot)]
     pub fn add_run(&self, runs: &mut [(i16, i16)], column: i32, a: f64, b: f64) {
         let Some(run) = usize::try_from(column)
             .ok()
@@ -443,6 +463,7 @@ impl Plot {
             (run.0.min(top), run.1.max(bottom))
         };
     }
+    #[shared("graphite_plot_push_runs", Plot)]
     pub fn push_runs(&mut self, color: u16, alpha: u8, runs: Vec<(i16, i16)>, thickness: u8) {
         if runs.iter().all(|run| run.0 > run.1) {
             return;
@@ -458,12 +479,6 @@ impl Plot {
                 }
             })
             .collect();
-        let rect = Rect {
-            x: 0,
-            y: 0,
-            width: self.width,
-            height: self.height,
-        };
         // UnboundOS's Graphite command ABI predates the compact Columns shape. Emit the same
         // runs as ordinary rectangles; this keeps the ABI stable while retaining the plotter's
         // clipping and thickness semantics.
@@ -487,9 +502,11 @@ impl Plot {
 
     /// The curve y = f(x), sampled once per pixel column, 2 pixels thick. It breaks where f is
     /// undefined and across jumps that leave the view (poles).
+    #[shared("graphite_plot_curve", Plot)]
     pub fn curve(&mut self, color: u16, f: &mut dyn FnMut(f64) -> f64) {
         self.curve_between(color, f, self.window.x_min, self.window.x_max);
     }
+    #[shared("graphite_plot_curve_between", Plot)]
     pub fn curve_between(&mut self, color: u16, f: &mut dyn FnMut(f64) -> f64, from: f64, to: f64) {
         if !self.window.is_valid() {
             return;
@@ -549,9 +566,11 @@ impl Plot {
         }
         self.push_runs(color, 255, runs, 2);
     }
+    #[shared("graphite_plot_segment", Plot)]
     pub fn segment(&mut self, color: u16, from: (f64, f64), to: (f64, f64)) {
         self.polyline(color, &[from, to]);
     }
+    #[shared("graphite_plot_polyline", Plot)]
     pub fn polyline(&mut self, color: u16, points: &[(f64, f64)]) {
         let mut runs = self.runs();
         let bound = 4.0 * f64::from(self.width.max(self.height));
@@ -601,6 +620,7 @@ impl Plot {
         }
         self.push_runs(color, 255, runs, 2);
     }
+    #[shared("graphite_plot_dot", Plot)]
     pub fn dot(&mut self, color: u16, x: f64, y: f64, radius: i16) {
         let (column, row) = self.pixel(x, y);
         if !(column.is_finite() && row.is_finite()) {
@@ -631,6 +651,7 @@ impl Plot {
             },
         });
     }
+    #[shared("graphite_plot_cross", Plot)]
     pub fn cross(&mut self, color: u16, x: f64, y: f64) {
         let (column, row) = self.pixel(x, y);
         if !(column.is_finite() && row.is_finite()) || column.abs() > 1e4 || row.abs() > 1e4 {
@@ -658,6 +679,7 @@ impl Plot {
             255,
         );
     }
+    #[shared("graphite_plot_bar", Plot)]
     pub fn bar(&mut self, color: u16, alpha: u8, from: (f64, f64), to: (f64, f64)) {
         let (x0, y0) = from;
         let (x1, y1) = to;
@@ -678,6 +700,7 @@ impl Plot {
             alpha,
         );
     }
+    #[shared("graphite_plot_fill_under", Plot)]
     pub fn fill_under(
         &mut self,
         color: u16,
@@ -704,6 +727,7 @@ impl Plot {
         }
         self.push_runs(color, alpha, runs, 1);
     }
+    #[shared("graphite_plot_vertical", Plot)]
     pub fn vertical(&mut self, color: u16, x: f64) {
         let column = self.window.column(x, self.width);
         if column.is_finite() && column >= -1.0 && column <= f64::from(self.width) {
@@ -719,6 +743,7 @@ impl Plot {
             );
         }
     }
+    #[shared("graphite_plot_horizontal", Plot)]
     pub fn horizontal(&mut self, color: u16, y: f64) {
         let row = self.window.row(y, self.height);
         if row.is_finite() && row >= -1.0 && row <= f64::from(self.height) {
@@ -734,6 +759,7 @@ impl Plot {
             );
         }
     }
+    #[shared("graphite_plot_cursor", Plot)]
     pub fn cursor(&mut self, color: u16, x: f64, y: f64) {
         let (column, row) = self.pixel(x, y);
         if !(column.is_finite() && row.is_finite()) {
@@ -807,9 +833,11 @@ impl Plot {
             },
         });
     }
+    #[shared("graphite_plot_push", Plot)]
     pub fn push(&mut self, command: Command) {
         self.commands.push(command);
     }
+    #[shared("graphite_plot_finish", Plot)]
     pub fn finish(self) -> Vec<Command> {
         self.commands
     }

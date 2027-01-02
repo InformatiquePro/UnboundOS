@@ -41,6 +41,12 @@ fn rust_value(value: &Value) -> String {
     }
 }
 
+fn key_hash(key: &str) -> u32 {
+    key.bytes().fold(2_166_136_261, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
+    })
+}
+
 fn main() {
     let folder = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let catalogs: Vec<_> = LANGUAGES
@@ -73,15 +79,23 @@ fn main() {
         out += &format!("Self::{variant} => {name:?},");
     }
     out += "} } }\n";
-    out += "static CATALOG: &[(&str, [Text; Lang::ALL.len()])] = &[\n";
-    for (key, reference) in english {
+    let mut entries: Vec<_> = english
+        .iter()
+        .map(|(key, reference)| (key_hash(key), key, reference))
+        .collect();
+    entries.sort_by_key(|(hash, _, _)| *hash);
+    for pair in entries.windows(2) {
+        assert!(pair[0].0 != pair[1].0, "i18n key hash collision");
+    }
+    out += "static CATALOG: &[(u32, [Text; Lang::ALL.len()])] = &[\n";
+    for (hash, key, reference) in entries {
         let kind = match reference {
             Value::String(_) => "String",
             Value::Array(list) if list.iter().all(Value::is_string) => "List",
             Value::Array(_) => "Lists",
             _ => panic!("{key}: expected a string or list"),
         };
-        out += &format!("({key:?}, [");
+        out += &format!("({hash:#010x}, [");
         for ((code, _), catalog) in LANGUAGES.iter().zip(&catalogs) {
             let value = catalog.get(key).unwrap_or_else(|| {
                 println!("cargo:warning={code}.json: missing {key}, using English");
